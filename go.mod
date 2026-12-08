@@ -8,11 +8,10 @@ require (
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gotranspile/g722 v0.0.0-20240123003956-384a1bb16a19
 	github.com/jeandeaual/go-locale v0.0.0-20250612000132-0ef82f21eade
-	github.com/klauspost/compress v1.20.3
 	github.com/svanichkin/Babe v0.5.0
 	github.com/svanichkin/gocam v0.6.3
 	github.com/svanichkin/keyvault v0.1.0
-	github.com/svanichkin/ygg v0.7.0
+	github.com/svanichkin/ygg v0.7.1
 	github.com/thesyncim/gopus v0.2.2
 	github.com/yggdrasil-network/yggdrasil-go v0.5.15
 	golang.org/x/image v0.45.0
@@ -34,6 +33,7 @@ require (
 	github.com/gologme/log v1.3.0 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/hjson/hjson-go/v4 v4.7.1 // indirect
+	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
