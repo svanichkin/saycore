@@ -154,7 +154,6 @@ type AppOptions struct {
 	NoWT        bool // -nowt: stay in the console Windows started us in
 	NoDirect    bool // -nodirect: no direct links through the NATs, calls stay on Yggdrasil routes
 	Ghost       bool // -ghost: ghost mode's voice for every call (until the call menu chooses it per address)
-	GUI         bool // -gui: a pixel window instead of the terminal
 	NoMic       bool
 	SysAudio    bool   // the system voice processing (default on macOS and Windows)
 	VideoHold   int    // cell hold threshold (mean colour difference per pixel); -video-hold
@@ -687,18 +686,6 @@ func applyFlagTokens(tokens []string, opts *AppOptions, state *flagParseState) e
 				boolVal = parsed
 			}
 			opts.NoLAN = boolVal
-		case "gui":
-			boolVal := true
-			if hasValue && value != "" {
-				parsed, err := strconv.ParseBool(value)
-				if err != nil {
-					return fmt.Errorf("invalid value for -gui: %q", value)
-				}
-				boolVal = parsed
-			}
-			opts.GUI = boolVal
-		case "text":
-			opts.GUI = false // the terminal: the window is not asked about
 		case "lang":
 			// Picked at start (lang.Init); here it is only checked.
 			if _, ok := lang.Match(value); !hasValue || !ok {
