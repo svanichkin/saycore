@@ -8,7 +8,6 @@ import (
 	_ "image/gif" // the pictures cards have
 	"image/jpeg"
 	_ "image/png"
-	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -137,35 +136,13 @@ func newOSPhotoTag(id string) string {
 	return osPhotoTag(id)
 }
 
-var photos struct {
-	sync.Mutex
-	kept map[string]image.Image // by UID, tag and size
-}
-
-// Photo is the picture on the card uid, w x h pixels (its middle in that
-// shape, scaled), nil: none. Kept once made.
-func (s *Store) Photo(uid string, w, h int) image.Image {
+// Photo is the picture on the card uid as the card has it (nil: none).
+func (s *Store) Photo(uid string) []byte {
 	p := s.Snapshot().ByUID(uid)
-	if p == nil || p.photoTag == "" || w <= 0 || h <= 0 || w > 1024 || h > 1024 {
+	if p == nil {
 		return nil
 	}
-	key := uid + "\x00" + p.photoTag + "\x00" + strconv.Itoa(w) + "x" + strconv.Itoa(h)
-	photos.Lock()
-	img, ok := photos.kept[key]
-	photos.Unlock()
-	if ok {
-		return img
-	}
-	data := s.photoData(p)
-	img = cut(data, w, h)
-	log.Printf("[debug] photo of %s (%s): %d bytes, decoded %v", uid, p.photoTag, len(data), img != nil) // DEBUG-TEMP: phone's pictures
-	photos.Lock()
-	if photos.kept == nil || len(photos.kept) >= 512 {
-		photos.kept = map[string]image.Image{}
-	}
-	photos.kept[key] = img
-	photos.Unlock()
-	return img
+	return s.photoData(p)
 }
 
 // photoData is a person's picture as their card keeps it (nil: none).

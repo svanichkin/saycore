@@ -43,7 +43,7 @@ func TestPhotoMenu(t *testing.T) {
 	if tag == "" || !strings.Contains(string(data), "PHOTO;ENCODING=b;TYPE=JPEG:") || a.personMenu("BOB")[0].Avatar.Tag != tag {
 		t.Fatalf("the picture not on the card: tag %q\n%s", tag, data[:min(len(data), 200)])
 	}
-	if p := a.store.Photo("BOB", 64, 64); p == nil {
+	if p := a.store.Photo("BOB"); len(p) == 0 {
 		t.Fatal("the picture written is not read")
 	}
 	m := a.photoMenu("BOB")

@@ -7,7 +7,6 @@ package menu
 
 import (
 	"errors"
-	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,15 +19,17 @@ type Item struct {
 	Key     string // keeps the item chosen when the menu is built again ("": Text)
 	Text    string
 	Start   bool // chosen when its column opens
-	Bottom  bool // with < and x, under the line (+)
-	Tick    bool // the one chosen of its kind: a green ✓ before it
-	Online  bool // a person whose Say answers: a green ● before them
-	Offline bool // asked, and nothing answered: a red ●
-	Here    bool // this device itself (not called): a grey ●
-	// Mark is a mark of its own before it, in MarkColour (a call view's
-	// menu: ✓ on, x off, → opens something else).
-	Mark       string
-	MarkColour [3]int
+	Bottom  bool // apart at the column's end, with back and close (Act's)
+	Tick    bool // the one chosen of its kind
+	Online  bool // a person whose Say answers
+	Offline bool // asked, and nothing answered
+	Here    bool // this device itself (not called)
+	// Switch: the item is a switch, On or Off ("": not one).
+	Switch string
+	// Act: what an item without words does (ActAdd, ActDelete, ActShare),
+	// or one with them that keeps what was made (ActSave): the app has its own sign
+	// for each ("": none of them).
+	Act string
 
 	Open func() []Item // opens a column of its own (also to show it: no side effects)
 	// Camera: while the column it opens is open (and those opened from
@@ -59,7 +60,7 @@ type Item struct {
 	Short string
 	// Icon: its icon at the right ("phone": a voice call, "video": a video
 	// call, "ghost": one in ghost mode, an app may draw them as round
-	// buttons; "copy": it copies, menu.Clipboard's sign).
+	// buttons; "copy": it copies).
 	Icon string
 	// Avatar: a person's picture at the row's right (a contact).
 	Avatar *Avatar
@@ -67,7 +68,7 @@ type Item struct {
 	// (a person's card's first: their picture), the plate behind it as any
 	// item's; Text is what it is named where it is not drawn.
 	Picture bool
-	// Danger: it deletes; red as x. Confirm: what it reads after a first
+	// Danger: it deletes. Confirm: what it reads after a first
 	// press, which does nothing more; a second press does it. Moving off
 	// it, or the menu, takes the first press back.
 	Danger  bool
@@ -79,9 +80,9 @@ type Item struct {
 	// Off: it cannot be done now (a device not online, this one): Enter
 	// makes it blink instead.
 	Off   bool
-	Back  bool // "<": the column before
-	Close bool // "x": back to the first column, or quit Say from it
-	// CloseTo: "x" goes back to the column with this item (where a long
+	Back  bool // the column before
+	Close bool // back to the first column, or quit Say from it
+	// CloseTo: Close goes back to the column with this item (where a long
 	// way down, the folders, began) instead of the first one.
 	CloseTo string
 }
@@ -118,21 +119,27 @@ func (it Item) ID() string {
 	return it.Text
 }
 
-// The marks' colours (CLAUDE.md, Интерфейс 7): green on, red off; orange
-// the x item's (it closes, hangs up, cancels).
-var (
-	Green  = [3]int{40, 200, 70}
-	Red    = [3]int{230, 40, 40}
-	Orange = [3]int{245, 140, 30}
+// A switch's states (Item.Switch).
+const (
+	On  = "on"
+	Off = "off"
 )
 
-// OnOff is an item's mark for a switch: a green ✓ on, a red x off.
-func OnOff(on bool) (mark string, colour [3]int) {
+// SwitchOf is a switch's state.
+func SwitchOf(on bool) string {
 	if on {
-		return "✓", Green
+		return On
 	}
-	return "x", Red
+	return Off
 }
+
+// What an item does, for the app's sign of it (Item.Act).
+const (
+	ActAdd    = "add"    // makes a new one (a person, a device, a voice)
+	ActDelete = "delete" // deletes: Danger, its Confirm after a first press
+	ActShare  = "share"  // gives our card away (Item.Share; its Do copies the file)
+	ActSave   = "save"   // keeps what was made (a picture taken)
+)
 
 // Screen is what the menu's code tells the screen showing it.
 type Screen interface {
@@ -245,8 +252,8 @@ func (none) Blink(string)         {}
 func (none) DialCancel(func())    {}
 func (none) Status(string)        {}
 
-// BackItem is "<" (the column before), CloseItem "x" (back to the first
-// column, or quit from it): every column's last two.
+// BackItem is the way back (the column before), CloseItem the way out (back
+// to the first column, or quit from it): every column's last two.
 func BackItem() Item  { return Item{Key: "<", Back: true} }
 func CloseItem() Item { return Item{Key: "x", Close: true} }
 
@@ -256,43 +263,33 @@ type Avatar struct {
 	UID, Tag, Initials string
 }
 
-var photos atomic.Pointer[func(uid string, w, h int) image.Image]
+var photos atomic.Pointer[func(uid string) []byte]
 
 // SetPhotos is where the cards' pictures are had (the contacts' store).
-func SetPhotos(f func(uid string, w, h int) image.Image) { photos.Store(&f) }
+func SetPhotos(f func(uid string) []byte) { photos.Store(&f) }
 
-// Photo is the picture of the avatar's card, w x h pixels (nil: none: its
-// initials are shown).
-func Photo(a *Avatar, w, h int) image.Image {
+// Photo is the picture of the avatar's card as the card has it (JPEG, PNG,
+// GIF; nil: none): a screen cuts and scales it as it likes.
+func Photo(a *Avatar) []byte {
 	f := photos.Load()
 	if a == nil || a.Tag == "" || f == nil {
 		return nil
 	}
-	return (*f)(a.UID, w, h)
+	return (*f)(a.UID)
 }
 
-// Trash is the delete's text under the line (red; its first press reads
-// "Delete forever", the second deletes): the font's own trash can.
-const Trash = "🗑"
-
-// Clipboard is the text under the line of what copies (our card: a
-// screen without sharing copies its file; the system's looks show their
-// share icon instead): two squares, the copy icon's in every look.
-const Clipboard = "⧉"
-
-// DoSound is the sound of an item done (Enter on it) in its column:
-// deleting (−, its second press), adding (+), a switch (its ✓ turned off,
-// its x on), copied (Flash), a new tick among ticked items, else a
-// field-like "set". The app plays what it likes for each.
+// DoSound is what doing an item is (Enter on it) in its column, for the
+// sound the app plays: "delete", "add", a switch turned "off" or "on",
+// "copied" (Flash), a new "tick" among ticked items, else "set".
 func DoSound(it Item, col []Item) string {
 	switch {
 	case it.Danger:
 		return "delete"
-	case it.Bottom && it.Text == "+":
+	case it.Act == ActAdd:
 		return "add"
-	case it.Mark == "✓":
+	case it.Switch == On:
 		return "off"
-	case it.Mark == "x" && !it.Close:
+	case it.Switch == Off:
 		return "on"
 	case it.Flash != "":
 		return "copied"

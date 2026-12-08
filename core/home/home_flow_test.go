@@ -214,7 +214,7 @@ func TestPersonAndDeviceMenus(t *testing.T) {
 		"item1.URL:say:[201::1]\nitem1.X-ABLabel:home\nitem2.URL:say:[201::2]:7001\nitem2.X-ABLabel:phone\nEND:VCARD\n")
 	a := New(filepath.Join(t.TempDir(), "c.json"), dir, "200::1", 7777)
 	m := a.personMenu("BOB")
-	if got := keysOf(m); got != "photo given family middle nick plain video ghost dev:0 dev:1 del < x" || m[5].Icon != "phone" || m[6].Icon != "video" || m[7].Icon != "" || m[7].Mark != "x" || !m[6].Start || m[5].Start ||
+	if got := keysOf(m); got != "photo given family middle nick plain video ghost dev:0 dev:1 del < x" || m[5].Icon != "phone" || m[6].Icon != "video" || m[7].Icon != "" || m[7].Switch != menu.Off || !m[6].Start || m[5].Start ||
 		!m[5].Apart || m[6].Apart || m[8].Text != "home" || !m[8].Apart || m[9].Apart || !m[10].Danger {
 		t.Fatalf("Bob's column: %s", got)
 	}
@@ -397,17 +397,17 @@ func TestCallInGhostMode(t *testing.T) {
 	})
 	d := contacts.Device{Host: "201::8", Port: 7777}
 	items := a.callModeMenu(d)
-	if keysOf(items) != "plain video ghost < x" || items[0].Start || !items[1].Start || items[2].Start || items[2].Mark != "x" {
+	if keysOf(items) != "plain video ghost < x" || items[0].Start || !items[1].Start || items[2].Start || items[2].Switch != menu.Off {
 		t.Fatalf("not «Video call» first with no choice made yet, ghost mode off: %s", keysOf(items))
 	}
 	for _, c := range []struct {
 		i    int
 		want way
 	}{{0, way{ghost: true, voice: true}}, {1, way{}}} {
-		if on := a.callModeMenu(d)[2].Mark == "✓"; on != c.want.ghost {
+		if on := a.callModeMenu(d)[2].Switch == menu.On; on != c.want.ghost {
 			a.callModeMenu(d)[2].Do() // the switch turned
 		}
-		if m := a.callModeMenu(d)[2].Mark; (m == "✓") != c.want.ghost {
+		if m := a.callModeMenu(d)[2].Switch; (m == menu.On) != c.want.ghost {
 			t.Fatalf("the switch shows %q", m)
 		}
 		a.callModeMenu(d)[c.i].Do()

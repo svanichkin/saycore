@@ -1,8 +1,8 @@
 // Package callmenu is the call views' menus as a model, whoever draws them:
 // a click on our view opens ours (the microphone, the camera, ghost mode,
 // hanging up), a click on the peer's view opens its (its sound, its video).
-// Each switch is on (a green ✓) or off (a red x); hanging up is x under the
-// line, as every menu's. Say's window and terminal draw them over the view
+// Each switch is on or off; hanging up closes, as every menu's last item.
+// Say's window and terminal draw them over the view
 // (package ui), a phone's app as it likes (api).
 package callmenu
 
@@ -27,18 +27,6 @@ const (
 	Sound  = "sound"
 	Video  = "video"
 )
-
-var (
-	on  = [3]int{40, 200, 70}
-	off = [3]int{230, 40, 40}
-)
-
-func state(b bool) (string, [3]int) {
-	if b {
-		return "✓", on
-	}
-	return "x", off
-}
 
 var hang struct {
 	sync.Mutex
@@ -89,21 +77,18 @@ func On(key string) bool {
 // Self is our view's menu: the microphone, the camera, the call's ghost
 // mode and hanging up (when SetHangup gave it).
 func Self() []menu.Item {
-	micMark, micColour := state(On(Mic))
-	camMark, camColour := state(On(Camera))
-	ghostMark, ghostColour := state(On(Ghost))
 	items := []menu.Item{
-		{Key: Mic, Text: lang.T(lang.MenuMic), Mark: micMark, MarkColour: micColour, Do: func() {
+		{Key: Mic, Text: lang.T(lang.MenuMic), Switch: menu.SwitchOf(On(Mic)), Do: func() {
 			logs.LogV("[ui] microphone on %v (menu)", mediactrl.ToggleCapture())
 		}},
-		{Key: Camera, Text: lang.T(lang.MenuCam), Mark: camMark, MarkColour: camColour, Do: func() {
+		{Key: Camera, Text: lang.T(lang.MenuCam), Switch: menu.SwitchOf(On(Camera)), Do: func() {
 			v := mediactrl.ToggleVideo()
 			logs.LogV("[ui] camera on %v (menu)", v)
 			if !v {
 				screen.Get().ClearLocal() // our view loses the signal now
 			}
 		}},
-		{Key: Ghost, Text: lang.T(lang.HomeGhost), Mark: ghostMark, MarkColour: ghostColour, Do: core.ToggleCallGhost},
+		{Key: Ghost, Text: lang.T(lang.HomeGhost), Switch: menu.SwitchOf(On(Ghost)), Do: core.ToggleCallGhost},
 	}
 	if f := hangup(); f != nil {
 		items = append(items, menu.Item{Key: HangUp, Text: lang.T(lang.CallEnd), Close: true, Do: func() {
@@ -117,13 +102,11 @@ func Self() []menu.Item {
 // Peer is the peer view's menu: its sound (played or not) and its video
 // (shown or not: not shown, its view loses the signal).
 func Peer() []menu.Item {
-	soundMark, soundColour := state(On(Sound))
-	videoMark, videoColour := state(On(Video))
 	return []menu.Item{
-		{Key: Sound, Text: lang.T(lang.MenuPeerSound), Mark: soundMark, MarkColour: soundColour, Do: func() {
+		{Key: Sound, Text: lang.T(lang.MenuPeerSound), Switch: menu.SwitchOf(On(Sound)), Do: func() {
 			logs.LogV("[ui] the peer's sound played %v (menu)", mediactrl.TogglePlayback())
 		}},
-		{Key: Video, Text: lang.T(lang.MenuPeerVideo), Mark: videoMark, MarkColour: videoColour, Do: func() {
+		{Key: Video, Text: lang.T(lang.MenuPeerVideo), Switch: menu.SwitchOf(On(Video)), Do: func() {
 			logs.LogV("[ui] the peer's video shown %v (menu)", mediactrl.TogglePeerVideo())
 		}},
 	}

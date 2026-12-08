@@ -500,7 +500,7 @@ func (a *App) personMenu(uid string) []menu.Item {
 		items = append(items, it)
 	}
 	if sn.Me != nil && uid == sn.Me.UID { // our card given away: the names, the nickname, the picture, the Say addresses, nothing else
-		share := menu.Item{Key: "share", Text: menu.Clipboard, Bottom: true, Flash: lang.T(lang.HomeCopied),
+		share := menu.Item{Key: "share", Act: menu.ActShare, Bottom: true, Flash: lang.T(lang.HomeCopied),
 			Share: func() (string, []byte) {
 				name := p.Name()
 				if name == "" {
@@ -613,7 +613,7 @@ func (a *App) updater(uid string) func(f func(p *contacts.Person)) {
 // deleteItem is − under the line, red: its first press makes it read
 // "Delete forever" (moving off takes that back), the second does del.
 func deleteItem(del func()) menu.Item {
-	return menu.Item{Key: "del", Text: menu.Trash, Bottom: true, Danger: true, Confirm: lang.T(lang.HomeDeleteForever), Do: del}
+	return menu.Item{Key: "del", Act: menu.ActDelete, Bottom: true, Danger: true, Confirm: lang.T(lang.HomeDeleteForever), Do: del}
 }
 
 // draft is a card being made, kept while its form is open.
@@ -845,7 +845,7 @@ func (a *App) displayItem() menu.Item {
 // addPersonItem is + under the line: a new person's form (the contacts,
 // the cards to edit).
 func (a *App) addPersonItem() menu.Item {
-	return menu.Item{Key: "+", Text: "+", Bottom: true, Open: a.newPersonMenu, Enter: a.newDraft("person"), Leave: a.savePerson}
+	return menu.Item{Key: "+", Act: menu.ActAdd, Bottom: true, Open: a.newPersonMenu, Enter: a.newDraft("person"), Leave: a.savePerson}
 }
 
 // displayMenu is the ways to name people, the one chosen ticked; each shown
@@ -900,7 +900,7 @@ func (a *App) pickMeMenu() []menu.Item {
 			}
 		}})
 	}
-	items = append(items, menu.Item{Key: "+", Text: "+", Bottom: true, Open: a.createMeMenu, Enter: a.newDraft("me"), Leave: a.newDraft("me")})
+	items = append(items, menu.Item{Key: "+", Act: menu.ActAdd, Bottom: true, Open: a.createMeMenu, Enter: a.newDraft("me"), Leave: a.newDraft("me")})
 	return append(items, menu.BackItem(), menu.CloseItem())
 }
 
@@ -1091,11 +1091,9 @@ func (a *App) browse(dir string) []menu.Item {
 func NetItems() []menu.Item {
 	forcedLAN, forcedP2P := core.Forced()
 	lan, p2p := core.LAN(), core.Direct()
-	lm, lc := menu.OnOff(lan)
-	pm, pc := menu.OnOff(p2p)
 	return []menu.Item{
-		{Key: "lan", Text: lang.T(lang.HomeLAN), Mark: lm, MarkColour: lc, Off: forcedLAN, Do: func() { core.SetLAN(!lan) }},
-		{Key: "p2p", Text: lang.T(lang.HomeP2P), Mark: pm, MarkColour: pc, Off: forcedP2P, Do: func() { core.SetDirect(!p2p) }},
+		{Key: "lan", Text: lang.T(lang.HomeLAN), Switch: menu.SwitchOf(lan), Off: forcedLAN, Do: func() { core.SetLAN(!lan) }},
+		{Key: "p2p", Text: lang.T(lang.HomeP2P), Switch: menu.SwitchOf(p2p), Off: forcedP2P, Do: func() { core.SetDirect(!p2p) }},
 	}
 }
 
@@ -1105,8 +1103,7 @@ func netMenu() []menu.Item { return append(NetItems(), menu.BackItem(), menu.Clo
 // soundsItem turns the menu's sounds.
 func soundsItem() menu.Item {
 	snd := core.MenuSounds()
-	m, c := menu.OnOff(snd)
-	return menu.Item{Key: "sounds", Text: lang.T(lang.HomeMenuSounds), Mark: m, MarkColour: c, Do: func() { core.SetMenuSounds(!snd) }}
+	return menu.Item{Key: "sounds", Text: lang.T(lang.HomeMenuSounds), Switch: menu.SwitchOf(snd), Do: func() { core.SetMenuSounds(!snd) }}
 }
 
 // displayName names the ways names are shown (after Отображение контактов).

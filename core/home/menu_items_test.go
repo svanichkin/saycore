@@ -127,7 +127,7 @@ func TestDialTyped(t *testing.T) {
 // after a first press (the screen's: its Confirm).
 func TestDeleteItem(t *testing.T) {
 	it := deleteItem(nil)
-	if it.Text != menu.Trash || !it.Danger || !it.Bottom || it.Confirm != lang.T(lang.HomeDeleteForever) {
+	if it.Act != menu.ActDelete || !it.Danger || !it.Bottom || it.Confirm != lang.T(lang.HomeDeleteForever) {
 		t.Fatalf("the delete: %+v", it)
 	}
 }

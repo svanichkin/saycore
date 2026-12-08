@@ -35,7 +35,7 @@ func callMenu(peer bool) []menu.Item {
 }
 
 // CallMenu is our view's menu (peer false) or the peer view's (JSON: an
-// array of Item, each switch's mark ✓ or x in its colour; x: hanging up).
+// array of Item: the switches, and hanging up, which closes).
 func CallMenu(peer bool) (string, error) {
 	col := callMenu(peer)
 	b, err := json.Marshal(itemsOf(col))

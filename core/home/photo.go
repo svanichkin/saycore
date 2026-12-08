@@ -122,9 +122,8 @@ func (a *App) shotMenu(uid string) []menu.Item {
 			menu.BackItem(), menu.CloseItem(),
 		}
 	}
-	mark, colour := menu.OnOff(true)
 	return []menu.Item{
-		{Key: "save", Text: lang.T(lang.HomePhotoSave), Mark: mark, MarkColour: colour, Do: func() {
+		{Key: "save", Text: lang.T(lang.HomePhotoSave), Act: menu.ActSave, Do: func() {
 			f, ok := selfview.Take() // the one held
 			if !ok {
 				return

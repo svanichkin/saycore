@@ -44,8 +44,7 @@ func (a *App) ghostLookMenu() []menu.Item {
 	}
 	if ghost.Cover() == ghost.CoverEyes {
 		on := ghost.Tilt()
-		mark, colour := menu.OnOff(on)
-		items = append(items, menu.Item{Key: "tilt", Text: lang.T(lang.GhostTilt), Mark: mark, MarkColour: colour, Do: func() { ghost.SetTilt(!on) }})
+		items = append(items, menu.Item{Key: "tilt", Text: lang.T(lang.GhostTilt), Switch: menu.SwitchOf(on), Do: func() { ghost.SetTilt(!on) }})
 	}
 	return append(items,
 		menu.Item{Key: "fill", Text: lang.T(lang.GhostFill) + " " + lang.T(ghostFillName[ghost.Fill()]), Open: func() []menu.Item {
@@ -102,7 +101,7 @@ func (a *App) ghostVoicesMenu() []menu.Item {
 			Unhover: func() { ghostPreview.stopIf(token.Load()) },
 		})
 	}
-	items = append(items, menu.Item{Key: "+", Text: "+", Bottom: true, Do: func() {
+	items = append(items, menu.Item{Key: "+", Act: menu.ActAdd, Bottom: true, Do: func() {
 		id := ghost.Add()
 		ghostEnterVoice(id)
 		menu.Get().OpenKey("v:" + id)
@@ -193,7 +192,7 @@ func (a *App) ghostKnobsMenu(id string) []menu.Item {
 		}})
 	}
 	if !v.Builtin() {
-		items = append(items, menu.Item{Key: "del", Text: menu.Trash, Bottom: true, Danger: true, Confirm: lang.T(lang.HomeDeleteForever), Do: func() {
+		items = append(items, menu.Item{Key: "del", Act: menu.ActDelete, Bottom: true, Danger: true, Confirm: lang.T(lang.HomeDeleteForever), Do: func() {
 			ghost.Delete(id)
 			ghostPreview.stop()
 			menu.Get().BackTo("v:" + ghost.Chosen())

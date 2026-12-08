@@ -63,3 +63,8 @@ func GhostStill(fr codec.Frame, cols, rows int) (*codec.TextFrame, error) {
 	}
 	return udp.SelfView(codec.Frame{Data: out, Width: fr.Width, Height: fr.Height}, cols, rows, udp.NewSelfViewEncoder())
 }
+
+// SetGhostColour gives the colour ghost mode's cover is filled with when
+// "our colour" is chosen: the app's (nil: the core's own). Asked at each
+// frame.
+func SetGhostColour(f func() [3]int) { ghost.SetAccent(f) }

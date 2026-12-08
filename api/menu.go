@@ -46,43 +46,53 @@ type MenuEvents interface {
 	Status(text string)
 }
 
-// Item is how an item goes to the app (Menu): its key and text, what
-// stands before it (a ✓ ticked, a green or red dot, a mark of its own in
-// its colour), what it does (opens a column, does something, is a field),
+// A switch's states (Item.Switch), and what an item does, for the app's
+// sign of it (Item.Act).
+const (
+	SwitchOn  = menu.On
+	SwitchOff = menu.Off
+	ActAdd    = menu.ActAdd    // makes a new one
+	ActDelete = menu.ActDelete // deletes (its Confirm after a first press)
+	ActShare  = menu.ActShare  // gives our card away (MenuShare, or copied)
+	ActSave   = menu.ActSave   // keeps what was made (its words are there)
+)
+
+// Item is how an item goes to the app (Menu): its key and text, what it is
+// (the one ticked, online or not, a switch on or off), what it does (opens a column, does something, is a field),
 // and how (danger: it deletes, confirm: what to ask first; off: not now).
 type Item struct {
-	Key        string  `json:"key"`
-	Text       string  `json:"text,omitempty"`
-	Start      bool    `json:"start,omitempty"`  // chosen when its column opens
-	Bottom     bool    `json:"bottom,omitempty"` // under the line, with < and x (+)
-	Tick       bool    `json:"tick,omitempty"`
-	Online     bool    `json:"online,omitempty"`
-	Offline    bool    `json:"offline,omitempty"`
-	Here       bool    `json:"here,omitempty"` // this device itself (not called): a grey ●
-	Mark       string  `json:"mark,omitempty"`
-	MarkColour []int   `json:"markColour,omitempty"`
-	Opens      bool    `json:"opens,omitempty"`  // Menu(its path) is its column
-	Leaf       bool    `json:"leaf,omitempty"`   // opened: only entered (MenuEnter), nothing to show
-	Does       bool    `json:"does,omitempty"`   // MenuDo does something
-	Camera     bool    `json:"camera,omitempty"` // its column shows our camera (ghost mode's look)
-	Hovers     bool    `json:"hovers,omitempty"` // MenuHover: heard as it is chosen (a voice)
-	Flash      string  `json:"flash,omitempty"`  // shown for a moment after MenuDo
-	Sound      string  `json:"sound,omitempty"`  // what is done, for the sound the app plays: on, off, tick, set, copied, add, delete
-	Share      bool    `json:"share,omitempty"`  // MenuShare: a file for the system's sharing
-	Danger     bool    `json:"danger,omitempty"`
-	Confirm    string  `json:"confirm,omitempty"`
-	Off        bool    `json:"off,omitempty"`
-	Back       bool    `json:"back,omitempty"`    // "<": the column before (a native list has its own)
-	Close      bool    `json:"close,omitempty"`   // "x": back to the first column
-	CloseTo    string  `json:"closeTo,omitempty"` // "x": back to the column with this item instead (where a long way down began)
-	Need       string  `json:"need,omitempty"`    // a group of which one is to be filled
-	Filled     bool    `json:"filled,omitempty"`
-	Apart      bool    `json:"apart,omitempty"` // a block of its own begins with it (set off from those before)
-	Icon       string  `json:"icon,omitempty"`  // "phone" (a voice call), "video" (a video call), "ghost" (one in ghost mode): an app may draw it as a round button
-	Short      string  `json:"short,omitempty"` // its name where there is little room (a tab's)
-	Field      *Field  `json:"field,omitempty"`
-	Avatar     *Avatar `json:"avatar,omitempty"`  // a person's picture, at the row's right
-	Picture    bool    `json:"picture,omitempty"` // the item is its avatar alone, round, the column's width
+	Key     string  `json:"key"`
+	Text    string  `json:"text,omitempty"`
+	Start   bool    `json:"start,omitempty"`  // chosen when its column opens
+	Bottom  bool    `json:"bottom,omitempty"` // apart at the column's end, with back and close
+	Tick    bool    `json:"tick,omitempty"`
+	Online  bool    `json:"online,omitempty"`
+	Offline bool    `json:"offline,omitempty"`
+	Here    bool    `json:"here,omitempty"`   // this device itself (not called)
+	Switch  string  `json:"switch,omitempty"` // a switch: "on" or "off"
+	Act     string  `json:"act,omitempty"`    // what one without words does: "add", "delete", "share"; or "save": the app's sign for it
+	Opens   bool    `json:"opens,omitempty"`  // Menu(its path) is its column
+	Leaf    bool    `json:"leaf,omitempty"`   // opened: only entered (MenuEnter), nothing to show
+	Does    bool    `json:"does,omitempty"`   // MenuDo does something
+	Camera  bool    `json:"camera,omitempty"` // its column shows our camera (ghost mode's look)
+	Hovers  bool    `json:"hovers,omitempty"` // MenuHover: heard as it is chosen (a voice)
+	Flash   string  `json:"flash,omitempty"`  // shown for a moment after MenuDo
+	Sound   string  `json:"sound,omitempty"`  // what is done, for the sound the app plays: on, off, tick, set, copied, add, delete
+	Share   bool    `json:"share,omitempty"`  // MenuShare: a file for the system's sharing
+	Danger  bool    `json:"danger,omitempty"`
+	Confirm string  `json:"confirm,omitempty"`
+	Off     bool    `json:"off,omitempty"`
+	Back    bool    `json:"back,omitempty"`    // "<": the column before (a native list has its own)
+	Close   bool    `json:"close,omitempty"`   // "x": back to the first column
+	CloseTo string  `json:"closeTo,omitempty"` // "x": back to the column with this item instead (where a long way down began)
+	Need    string  `json:"need,omitempty"`    // a group of which one is to be filled
+	Filled  bool    `json:"filled,omitempty"`
+	Apart   bool    `json:"apart,omitempty"` // a block of its own begins with it (set off from those before)
+	Icon    string  `json:"icon,omitempty"`  // "phone" (a voice call), "video" (a video call), "ghost" (one in ghost mode): an app may draw it as a round button
+	Short   string  `json:"short,omitempty"` // its name where there is little room (a tab's)
+	Field   *Field  `json:"field,omitempty"`
+	Avatar  *Avatar `json:"avatar,omitempty"`  // a person's picture, at the row's right
+	Picture bool    `json:"picture,omitempty"` // the item is its avatar alone, round, the column's width
 }
 
 // Avatar is a person's picture: Photo(UID, Tag, px) when Tag is set (it
@@ -551,13 +561,10 @@ func find(col []menu.Item, key string) (menu.Item, bool) {
 
 func itemOf(it menu.Item) Item {
 	out := Item{Key: it.ID(), Text: it.Text, Start: it.Start, Bottom: it.Bottom, Tick: it.Tick,
-		Online: it.Online, Offline: it.Offline, Here: it.Here, Mark: it.Mark, Opens: it.Open != nil, Leaf: it.Leaf,
+		Online: it.Online, Offline: it.Offline, Here: it.Here, Switch: it.Switch, Act: it.Act, Opens: it.Open != nil, Leaf: it.Leaf,
 		Does: it.Do != nil, Camera: it.Camera, Hovers: it.Hover != nil, Flash: it.Flash,
 		Danger: it.Danger, Confirm: it.Confirm, Off: it.Off, Back: it.Back, Close: it.Close, CloseTo: it.CloseTo,
 		Need: it.Need, Filled: it.Filled, Apart: it.Apart, Icon: it.Icon, Short: it.Short, Picture: it.Picture, Share: it.Share != nil}
-	if it.Mark != "" {
-		out.MarkColour = it.MarkColour[:]
-	}
 	if f := it.Field; f != nil {
 		out.Field = &Field{Value: f.Value, Placeholder: f.Placeholder, Suffix: f.Suffix, Submit: f.Submit != nil, Need: f.Need, Live: f.Live, Choose: f.Choose}
 	}
