@@ -389,14 +389,17 @@ func OfferCall(addr string) error {
 }
 
 // LookupName is the address of a person in the book by name (`say
-// <name>`), as typed.
-func LookupName(name string) (string, bool) {
+// <name>`), as typed; no one by that name: an error.
+func LookupName(name string) (string, error) {
 	a, err := app()
 	if err != nil {
-		return "", false
+		return "", err
 	}
 	d, ok := a.Lookup(name)
-	return d.Addr(), ok
+	if !ok {
+		return "", fmt.Errorf("%q is not in the contacts", name)
+	}
+	return d.Addr(), nil
 }
 
 // PortraitOf is the picture of whoever is at host in the book (nil: no
