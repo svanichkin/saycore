@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -22,7 +23,7 @@ import (
 // answers. A mesh peer cannot tell us it came up, so asking is the only way
 // to know. Phones asleep do not answer: the relay, asked once about each
 // device, tells which it wakes, and those are green for good (a call wakes
-// them first). Red is only one asked that did not answer and is no such
+// them first), at the next start at once. Red is only one asked that did not answer and is no such
 // phone; until that is known it is grey, and may be called.
 
 const (
@@ -52,6 +53,9 @@ func (a *App) WatchPresence(ctx context.Context, probe func(host string, port in
 	t := time.NewTimer(0) // at once: as soon as the node is up
 	defer t.Stop()
 	started := time.Now()
+	a.mu.Lock()
+	a.presenceFrom = started
+	a.mu.Unlock()
 	for {
 		select {
 		case <-ctx.Done():
@@ -164,6 +168,7 @@ func (a *App) askPhones(self string, devs []contacts.Device) {
 			hosts = append(hosts, d.Host)
 		}
 	}
+	starting := time.Since(a.presenceFrom) < presenceStartup
 	due := dial != nil && self != "" && len(hosts) > 0 && !a.phonesAsking && time.Since(a.phonesAt) >= phonesRetry
 	if due {
 		a.phonesAt, a.phonesAsking = time.Now(), true
@@ -175,7 +180,12 @@ func (a *App) askPhones(self string, devs []contacts.Device) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), phonesTimeout)
 		defer cancel()
-		got, err := relay.Which(ctx, dial, self, hosts)
+		reached := false
+		got, err := relay.Which(ctx, func(host string, port int) (net.Conn, error) {
+			c, err := dial(host, port)
+			reached = err == nil
+			return c, err
+		}, self, hosts)
 		m := map[string]bool{}
 		if err == nil {
 			for _, h := range hosts {
@@ -190,14 +200,16 @@ func (a *App) askPhones(self string, devs []contacts.Device) {
 		a.notePhones(m)
 		a.mu.Lock()
 		a.phonesAsking = false
-		if err == nil {
-			a.phonesAt = time.Time{} // answered: a device added later is asked at once
+		if err == nil || !reached {
+			a.phonesAt = time.Time{} // answered: a device added later is asked at once; not reached: it was asked nothing yet
 		}
 		if a.phonesTried == nil {
 			a.phonesTried = map[string]bool{}
 		}
-		for _, h := range hosts {
-			a.phonesTried[h] = true
+		if err == nil || !starting { // as Say starts the mesh may have no route to the relay yet: that tells nothing
+			for _, h := range hosts {
+				a.phonesTried[h] = true
+			}
 		}
 		a.mu.Unlock()
 		menu.Refresh()
@@ -244,6 +256,8 @@ func (a *App) ToWake(ctx context.Context, ds []contacts.Device) []bool {
 		h := d.Host
 		switch {
 		case a.online[h]:
+		case a.phones[h]:
+			wake[i] = true
 		case a.phonesKnown[h] || dial == nil:
 			wake[i] = a.phones[h]
 		default:
@@ -280,8 +294,10 @@ func (a *App) ToWake(ctx context.Context, ds []contacts.Device) []bool {
 	return wake
 }
 
-// notePhones keeps what the relay answered: true for a phone it wakes.
+// notePhones keeps what the relay answered: true for a phone it wakes; for
+// the next start too.
 func (a *App) notePhones(ph map[string]bool) (changed bool) {
+	a.store.SetPhones(ph)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for h, phone := range ph {
@@ -295,6 +311,9 @@ func (a *App) notePhones(ph map[string]bool) (changed bool) {
 			}
 			changed = changed || !a.phones[h]
 			a.phones[h] = true
+		} else if a.phones[h] { // known from a start before, and no more
+			changed = true
+			delete(a.phones, h)
 		}
 	}
 	return changed

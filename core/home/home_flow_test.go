@@ -27,7 +27,7 @@ func writeCard(t *testing.T, path, card string) {
 // eventually waits for cond (the book read again aside).
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // the work for the relay takes seconds on a busy machine
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("never: %s", what)

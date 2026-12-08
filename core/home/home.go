@@ -51,6 +51,7 @@ type App struct {
 	// not; phonesAsking: it is being asked now.
 	phonesTried  map[string]bool
 	phonesAsking bool
+	presenceFrom time.Time // when who is online was first asked (Say started)
 	phonesAt     time.Time
 	// relayDial dials the relay over Yggdrasil (nil: the node not up yet).
 	relayDial relay.DialFunc
@@ -116,6 +117,7 @@ func New(configPath, contactsDir, self string, port int) *App {
 		menu.Refresh()
 		a.askPresenceSoon() // the contacts came or changed: who of them is there
 	})
+	a.phones = a.store.Phones() // as the relay told before; asked again
 	if self != "" {
 		a.store.SetSelf(self)
 	}

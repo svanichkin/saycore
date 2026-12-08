@@ -28,6 +28,9 @@ type Settings struct {
 	// Voice are the addresses called last without video (a voice call):
 	// that way is chosen first next time.
 	Voice map[string]bool `json:"voice,omitempty"`
+	// Phones are the addresses the relay said it wakes: known at the next
+	// start before it can be asked.
+	Phones map[string]bool `json:"phones,omitempty"`
 
 	path string
 }
