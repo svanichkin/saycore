@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/svanichkin/saycore/tones"
 	"strings"
 	"sync"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"github.com/svanichkin/saycore/core"
 	"github.com/svanichkin/saycore/core/home"
 	"github.com/svanichkin/saycore/core/menu"
-	"github.com/svanichkin/saycore/device"
 	"github.com/svanichkin/saycore/lang"
 	"github.com/svanichkin/saycore/network/tcp"
 )
@@ -69,7 +67,7 @@ type Item struct {
 	Camera     bool    `json:"camera,omitempty"` // its column shows our camera (ghost mode's look)
 	Hovers     bool    `json:"hovers,omitempty"` // MenuHover: heard as it is chosen (a voice)
 	Flash      string  `json:"flash,omitempty"`  // shown for a moment after MenuDo
-	Sound      string  `json:"sound,omitempty"`  // heard as it is done (MenuSound)
+	Sound      string  `json:"sound,omitempty"`  // what is done, for the sound the app plays: on, off, tick, set, copied, add, delete
 	Share      bool    `json:"share,omitempty"`  // MenuShare: a file for the system's sharing
 	Danger     bool    `json:"danger,omitempty"`
 	Confirm    string  `json:"confirm,omitempty"`
@@ -709,19 +707,24 @@ func notePush(err error) {
 	}
 }
 
-var menuSounds = sync.OnceValue(func() map[string][]int16 {
-	m := map[string][]int16{}
-	for _, s := range tones.MenuSounds {
-		m[s.Name] = s.Make()
-	}
-	return m
-})
+// MenuSoundsOn reports whether the menu's sounds are on (the settings'
+// switch): the app plays its own for what is done (an Item's Sound).
+func MenuSoundsOn() bool { return core.MenuSounds() }
 
-// MenuSound plays the menu's sound name (an Item's Sound; "open", "back",
-// "move", "set", "type" and the others of tones' MenuSounds) over
-// whatever plays, while the menu's sounds are on.
-func MenuSound(name string) {
-	if pcm := menuSounds()[name]; pcm != nil && core.MenuSounds() {
-		device.PlayEffect(pcm, tones.Rate)
+// Sounds is what the caller hears of a call made, played by the app (its
+// own sounds, or none): the core only says when. RingBack on: the call is
+// being dialled; off: answered or over. NotTaken: it ended untaken (busy,
+// declined, unanswered).
+type Sounds interface {
+	RingBack(on bool)
+	NotTaken()
+}
+
+// SetSounds gives what is heard of a call made to s (nil: silence).
+func SetSounds(s Sounds) {
+	if s == nil {
+		core.SetSounds(nil)
+		return
 	}
+	core.SetSounds(s)
 }

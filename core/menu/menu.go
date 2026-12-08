@@ -283,7 +283,7 @@ const Clipboard = "⧉"
 // DoSound is the sound of an item done (Enter on it) in its column:
 // deleting (−, its second press), adding (+), a switch (its ✓ turned off,
 // its x on), copied (Flash), a new tick among ticked items, else a
-// field-like "set" (tones' MenuSounds).
+// field-like "set". The app plays what it likes for each.
 func DoSound(it Item, col []Item) string {
 	switch {
 	case it.Danger:

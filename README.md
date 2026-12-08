@@ -41,7 +41,7 @@ Anything else can be too.
 | `contacts` | The address book. |
 | `face`, `ghost`, `look` | Faces for ghost mode, ghost voices, colours. |
 | `lang` | Every text, in 40 languages (`lang/texts`). |
-| `mediactrl`, `tones`, `conf`, `logs`, `dbg` | Media switches, ring and menu sounds, options, logs. |
+| `mediactrl`, `conf`, `logs`, `dbg` | Media switches, the configuration's lock, logs. |
 | `third_party/malgo` | A copy of [malgo](https://github.com/gen2brain/malgo) with a C-only audio callback and Windows' communications streams (see its README). |
 
 A screen (window, terminal, phone) imports `api` alone; nothing in the core
@@ -70,6 +70,9 @@ api.ListenOn(myEvents, port) // calls coming in: Ringing, then api.Answer
 ```
 
 A call out: `api.CallAddress(addr, way, ghost)`; hanging up: `api.HangUp()`.
+The core makes no sounds of its own: what the caller hears (`api.SetSounds`),
+the ring of a call coming in (`Events.Ringing`) and the menu's are the app's;
+so is the clipboard (`api.SetClipboard`).
 The pictures: `api.WatchSelf`, `api.WatchPeer`; the chat: `api.WatchChat`,
 `api.ChatSend`. See `go doc ./api` for the rest.
 

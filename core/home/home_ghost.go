@@ -13,7 +13,6 @@ import (
 	"github.com/svanichkin/saycore/device"
 	"github.com/svanichkin/saycore/ghost"
 	"github.com/svanichkin/saycore/lang"
-	"github.com/svanichkin/saycore/tones"
 )
 
 // ---- ghost mode («режим призрак») in the settings ----
@@ -336,7 +335,7 @@ func (g *ghostPlayer) play(pcm []int16, p *ghost.Params, loop bool) int64 {
 	var buf []int16 // masked, not yet played
 	pos, done := 0, false
 	token, tail := g.n, 0 // after the end: the echo's and the mask's tail, then it stops itself
-	step := float64(ghost.Rate) / float64(tones.Rate)
+	step := float64(ghost.Rate) / float64(device.ToneRate)
 	var at float64 // the read position in buf, in 8 kHz samples
 	gen := func(dst []int16) {
 		for i := range dst {
@@ -376,7 +375,7 @@ func (g *ghostPlayer) play(pcm []int16, p *ghost.Params, loop bool) int64 {
 			at += step
 		}
 	}
-	g.stopF = GhostPlayStream(gen, tones.Rate)
+	g.stopF = GhostPlayStream(gen, device.ToneRate)
 	return g.n
 }
 

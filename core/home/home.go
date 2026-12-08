@@ -25,7 +25,6 @@ import (
 	"github.com/svanichkin/saycore/logs"
 	"github.com/svanichkin/saycore/network/relay"
 	"github.com/svanichkin/saycore/network/tcp"
-	"github.com/svanichkin/saycore/tones"
 )
 
 // App is the menu over the address
@@ -275,8 +274,8 @@ func (a *App) Place(d contacts.Device, dial func(ctx context.Context, d contacts
 		a.calling = nil
 		a.mu.Unlock()
 		cancel()
-		if core.NotTaken(err) { // busy, declined, unanswered: the fail sound, home at once
-			device.PlayTone(tones.Fail(), tones.Rate, false)
+		if core.NotTaken(err) { // busy, declined, unanswered: heard, home at once
+			core.TellNotTaken()
 		}
 		if err != nil && !errors.Is(err, context.Canceled) && !core.NotTaken(err) {
 			log.Printf("[p2p] call to %s: %v", d.Addr(), err)

@@ -1,17 +1,13 @@
 package core
 
-import (
-	"sync"
+import "sync"
 
-	"github.com/svanichkin/saycore/device"
-	"github.com/svanichkin/saycore/tones"
-)
-
-// Ringer plays the ring for the caller: Start begins it (once), End stops
-// it for good; either may come from another goroutine, End before Start.
+// Ringer is the ring the caller hears (Sounds.RingBack): Start begins it
+// (once), End stops it for good; either may come from another goroutine,
+// End before Start.
 type Ringer struct {
 	mu   sync.Mutex
-	stop func()
+	on   Sounds // who rings (nil: no one)
 	done bool
 }
 
@@ -19,8 +15,9 @@ type Ringer struct {
 func (r *Ringer) Start() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.done && r.stop == nil {
-		r.stop = device.PlayTone(tones.Ring(), tones.Rate, true)
+	if s := sounds.Load(); s != nil && !r.done && r.on == nil {
+		r.on = *s
+		r.on.RingBack(true)
 	}
 }
 
@@ -29,9 +26,9 @@ func (r *Ringer) End() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.done = true
-	if r.stop != nil {
-		r.stop()
-		r.stop = nil
+	if r.on != nil {
+		r.on.RingBack(false)
+		r.on = nil
 	}
 }
 
