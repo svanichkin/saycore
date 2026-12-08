@@ -13,6 +13,7 @@ func TestOwnSettings(t *testing.T) {
 	SetSettings(func() []Own {
 		return []Own{{Key: "face", Text: "Face", Open: func() []Own {
 			return []Own{
+				{Key: "me", Me: true},
 				{Key: "wide", Text: "Wide", Tick: wide, Do: func() { wide = true }},
 				{Key: "round", Text: "Round", Apart: true, Slide: &Slide{Value: round, Max: 100, Step: 5, Suffix: "%", Set: func(v int) { round = v }}},
 			}
@@ -41,13 +42,17 @@ func TestOwnSettings(t *testing.T) {
 		t.Fatalf("not in the settings: %+v", column(`["settings"]`))
 	}
 	face := column(`["settings","face"]`)
+	if me := face[0]; !me.Picture || me.Avatar == nil || me.Opens || me.Does {
+		t.Fatalf("our picture: %+v", me)
+	}
+	face = face[1:]
 	if len(face) != 4 || !face[0].Does || face[0].Tick || !face[2].Back || !face[3].Close {
 		t.Fatalf("its column: %+v", face)
 	}
 	if f := face[1].Field; f == nil || f.Value != "20" || f.Max != 100 || f.Step != 5 || f.Suffix != "%" || f.Placeholder != "Round" {
 		t.Fatalf("the slider: %+v", face[1].Field)
 	}
-	if MenuDo(`["settings","face","wide"]`) != nil || !column(`["settings","face"]`)[0].Tick {
+	if MenuDo(`["settings","face","wide"]`) != nil || !column(`["settings","face"]`)[1].Tick {
 		t.Error("done, not ticked")
 	}
 	for v, want := range map[string]int{"45": 45, "400": 100, "-3": 0} {

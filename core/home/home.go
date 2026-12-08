@@ -127,6 +127,15 @@ func New(configPath, contactsDir, self string, port int) *App {
 	return a
 }
 
+// MyPicture is our own picture: our card's, else our initials (no card: an
+// empty one).
+func (a *App) MyPicture() *menu.Avatar {
+	if pic := avatar(a.store.Snapshot().Me); pic != nil {
+		return pic
+	}
+	return &menu.Avatar{}
+}
+
 // avatar is the person's picture in the list: their card's, else their
 // initials (nil: no card).
 func avatar(p *contacts.Person) *menu.Avatar {

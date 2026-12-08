@@ -9,7 +9,9 @@ import (
 // Own is an item of the app's own in the settings (SetSettings): its words
 // and what it does are the app's; it is shown, chosen and done as every
 // item of the menu. Open: it opens a column of them (< and x are put under
-// them); Do: it is done; Slide: a slider.
+// them); Do: it is done; Slide: a slider; Me: our own picture, shown as a
+// person's is on their card (our card's, else our initials; no card: an
+// empty one), to be seen only.
 type Own struct {
 	Key   string
 	Text  string
@@ -19,6 +21,7 @@ type Own struct {
 	Do    func()
 	Open  func() []Own
 	Slide *Slide
+	Me    bool
 }
 
 // Slide is a number from 0 to Max moved on a slider, Step at a time; Set is
@@ -46,6 +49,12 @@ func SetSettings(items func() []Own) {
 func ownItems(own []Own) []menu.Item {
 	var out []menu.Item
 	for _, o := range own {
+		if o.Me {
+			if a, err := app(); err == nil {
+				out = append(out, menu.Item{Key: o.Key, Avatar: a.MyPicture(), Picture: true})
+			}
+			continue
+		}
 		it := menu.Item{Key: o.Key, Text: o.Text, Tick: o.Tick, Start: o.Start, Apart: o.Apart}
 		if o.Do != nil {
 			it.Do = func() { o.Do(); menu.Refresh() }
