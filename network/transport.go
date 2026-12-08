@@ -28,6 +28,9 @@ type Transport interface {
 	ListenTCP(port int) (net.Listener, error)
 	ListenUDP(port int) (net.PacketConn, error)
 	DialTCP(host string, port int) (net.Conn, error)
+	// Joined is how far the node is in the network: its peers up, the nodes
+	// it knows of there (itself among them).
+	Joined() (peers, nodes int)
 	// IsLocalPeer reports whether host is reachable over the local network
 	// (directly peered by LAN discovery, or a loopback/private address).
 	IsLocalPeer(host string) bool

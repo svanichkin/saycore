@@ -76,6 +76,25 @@ func Address() string {
 	return tr.LocalAddr()
 }
 
+// Net is how far the node is in the network: its Peers up, the Nodes it
+// knows of there, itself among them.
+type Net struct{ Peers, Nodes int }
+
+// Found reports whether the node is in the network: it has peers, and knows
+// of others through them.
+func (n *Net) Found() bool { return n.Peers > 0 && n.Nodes > 1 }
+
+// Network is how far the node is in the network now (nothing before Start;
+// while Start connects, it waits for it: not for a screen's own thread).
+func Network() *Net {
+	t, err := transport()
+	if err != nil {
+		return &Net{}
+	}
+	peers, nodes := t.Joined()
+	return &Net{Peers: peers, Nodes: nodes}
+}
+
 // WaitReady waits until the node has found the network (at most seconds).
 func WaitReady(seconds int) error {
 	t, err := transport()

@@ -192,6 +192,19 @@ func (t *yggTransport) Close() error {
 	return t.node.Close()
 }
 
+// Joined: the peers up, and the nodes of the tree they told us of.
+func (t *yggTransport) Joined() (peers, nodes int) {
+	if t.node == nil || t.node.Core == nil {
+		return 0, 0
+	}
+	for _, p := range t.node.Core.GetPeers() {
+		if p.Up {
+			peers++
+		}
+	}
+	return peers, int(t.node.Core.GetSelf().RoutingEntries)
+}
+
 // IsLocalPeer reports whether host is a direct Yggdrasil peer connected over
 // a local address, which is how LAN discovery (multicast) peers appear.
 func (t *yggTransport) IsLocalPeer(host string) bool {
