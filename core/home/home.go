@@ -513,7 +513,7 @@ func (a *App) personMenu(uid string) []menu.Item {
 		// (pasted, it is the .vcf).
 		share.Do = func() {
 			if file, err := menu.SharedFile(share); err == nil {
-				device.CopyFileToClipboard(file)
+				menu.CopyFile(file)
 			}
 		}
 		items = append(items, share)
@@ -572,7 +572,7 @@ func (a *App) deviceMenu(uid string, i int) []menu.Item {
 	}}}}
 	if here { // this Say's address, as it is given to others: Enter copies it
 		addr := d.Shown()
-		items = append(items, menu.Item{Key: "addr", Text: addr, Icon: "copy", Flash: lang.T(lang.HomeCopied), Do: func() { device.CopyToClipboard(addr) }})
+		items = append(items, menu.Item{Key: "addr", Text: addr, Icon: "copy", Flash: lang.T(lang.HomeCopied), Do: func() { menu.Copy(addr) }})
 	} else {
 		items = append(items, menu.Item{Key: "addr", Field: &menu.Field{Value: d.Shown(), Placeholder: lang.T(lang.HomeAddress), Set: func(v string) {
 			if v == "" { // erased: the device goes

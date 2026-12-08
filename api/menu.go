@@ -666,15 +666,14 @@ type Clipboard interface {
 	CopyFile(path string)
 }
 
-// SetClipboard gives the menu's copies to c (nil: none).
+// SetClipboard gives the menu's copies to c (nil: none). The core has no
+// clipboard of its own: every app gives its.
 func SetClipboard(c Clipboard) {
 	if c == nil {
-		device.SetClipboard(nil)
-		device.SetFileClipboard(nil)
+		menu.SetClipboard(nil)
 		return
 	}
-	device.SetClipboard(c.Copy)
-	device.SetFileClipboard(c.CopyFile)
+	menu.SetClipboard(c)
 }
 
 // GhostMode is the switch of ghost mode's name, beside an app's own call
