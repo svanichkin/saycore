@@ -69,6 +69,9 @@ type Settings struct {
 	Port          int
 }
 
+// DefaultPort is the port Say listens on, and calls, unless told otherwise.
+const DefaultPort = contacts.DefaultPort
+
 // PhoneSettings are a phone's, its files in dir (the app's own folder),
 // the contacts in contactsDir (a folder of vCards the user reaches, the
 // Files app's): the system's voice processing (its echo cancelling, as
