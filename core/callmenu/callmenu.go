@@ -41,16 +41,6 @@ func SetHangup(f func()) {
 	hang.Unlock()
 }
 
-// Hangup hangs up, as the item does (nothing when none is set).
-func Hangup() {
-	hang.Lock()
-	f := hang.f
-	hang.Unlock()
-	if f != nil {
-		f()
-	}
-}
-
 func hangup() func() {
 	hang.Lock()
 	defer hang.Unlock()

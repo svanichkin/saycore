@@ -17,7 +17,6 @@ require (
 	github.com/yggdrasil-network/yggdrasil-go v0.5.15
 	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.50.0
-	golang.org/x/term v0.48.0
 	gvisor.dev/gvisor v0.0.0-20261128085436-d687d887854d
 )
 

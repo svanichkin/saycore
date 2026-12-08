@@ -14,10 +14,6 @@ import (
 
 const defaultKeyframeInterval = 100
 
-// DefaultKeyframeInterval экспортируется, чтобы потребители могли
-// использовать ту же периодичность ключевых кадров, что и встроенный энкодер.
-const DefaultKeyframeInterval = defaultKeyframeInterval
-
 // Frame represents a raw YCbCr 4:4:4 image (packed as [Y Cb Cr]).
 type Frame struct {
 	Data          []byte
@@ -172,22 +168,9 @@ func GlyphCodepoints() []int {
 	return glyphCodepoints
 }
 
-func CreateCharData(getPixel func(int, int) uint32, x0, y0, codePoint int, pattern uint32) CharData {
-	return createCharData(getPixel, x0, y0, codePoint, pattern)
-}
-
-func FindCharData(getPixel func(int, int) uint32, x0, y0, flags int) CharData {
-	return findCharData(getPixel, x0, y0, flags)
-}
-
 func createCharData(getPixel func(int, int) uint32, x0, y0, codePoint int, pattern uint32) CharData {
 	block := readCellBlock(getPixel, x0, y0)
 	return createCharDataBlock(&block, codePoint, pattern)
-}
-
-func findCharData(getPixel func(int, int) uint32, x0, y0, flags int) CharData {
-	block := readCellBlock(getPixel, x0, y0)
-	return findCharDataBlock(&block, flags)
 }
 
 // cellBlock holds the 4x8 pixels of one cell, row by row, each packed as
@@ -680,24 +663,6 @@ func (e *Encoder) Encode(frame Frame, cols, rows int) ([]byte, error) {
 	return e.encodeCells(glyphs, fgColors, bgColors, cols, rows)
 }
 
-// EncodeWithSelfView encodes frame for the network, as Encode does, and makes
-// the self view from the same cells instead of computing them a second time:
-// mirrored left to right, as an Encoder made with mirror would. Both views have
-// the size cols x rows. The self view keeps this encoder's cell hold; self only
-// lends its buffers.
-func (e *Encoder) EncodeWithSelfView(frame Frame, cols, rows int, self *Encoder) (net []byte, selfView *TextFrame, err error) {
-	glyphs, fgColors, bgColors, err := e.cells(frame, cols, rows)
-	if err != nil {
-		return nil, nil, err
-	}
-	net, err = e.encodeCells(glyphs, fgColors, bgColors, cols, rows)
-	if err != nil {
-		return nil, nil, err
-	}
-	mg, mfg, mbg := self.mirrorCells(glyphs, fgColors, bgColors, cols, rows)
-	return net, newTextFrame(mg, mfg, mbg, cols, rows), nil
-}
-
 // Cells is a picture made cells as video is (SelfView); nil when it cannot
 // be.
 func (e *Encoder) Cells(p *Pixels, cols, rows int) *TextFrame {
@@ -772,78 +737,11 @@ func (e *Encoder) cells(frame Frame, cols, rows int) ([]byte, []paletteColor, []
 	return glyphs, fgColors, bgColors, nil
 }
 
-// mirrorCells writes the left-right mirror image of a cell grid into e's
-// buffers: the columns in reverse order, each glyph replaced by its mirror
-// (see glyphMirrors).
-func (e *Encoder) mirrorCells(glyphs []byte, fgColors, bgColors []paletteColor, cols, rows int) ([]byte, []paletteColor, []paletteColor) {
-	total := cols * rows
-	mg := ensureByteSlice(&e.glyphs, total)
-	if cap(e.fgColors) < total {
-		e.fgColors = make([]paletteColor, total)
-	}
-	if cap(e.bgColors) < total {
-		e.bgColors = make([]paletteColor, total)
-	}
-	mfg, mbg := e.fgColors[:total], e.bgColors[:total]
-	mirror, swap := glyphMirrors()
-	for r := 0; r < rows; r++ {
-		for c := 0; c < cols; c++ {
-			src, dst := r*cols+c, r*cols+cols-1-c
-			g, fg, bg := glyphs[src], fgColors[src], bgColors[src]
-			if int(g) < len(mirror) {
-				if swap[g] {
-					fg, bg = bg, fg
-				}
-				g = mirror[g]
-			}
-			mg[dst], mfg[dst], mbg[dst] = g, fg, bg
-		}
-	}
-	return mg, mfg, mbg
-}
-
 var (
 	glyphMirrorOnce sync.Once
 	glyphMirror     []byte // glyph index of each glyph's left-right mirror image
 	glyphMirrorSwap []bool // the mirror image is that glyph with fg and bg swapped
 )
-
-// mirrorPattern flips a 4x8 pattern left to right.
-func mirrorPattern(p uint32) uint32 {
-	var m uint32
-	for y := 0; y < 8; y++ {
-		shift := uint(28 - 4*y)
-		row := p >> shift & 0xf
-		m |= (row&1<<3 | row&2<<1 | row&4>>1 | row&8>>3) << shift
-	}
-	return m
-}
-
-// glyphMirrors maps each glyph to the one that draws its mirror image: the
-// same shape, or the inverse shape with the colours swapped (the left half
-// block mirrored is the right half, which is the left half inverted). A
-// mirror image no glyph draws exactly gets the nearest one.
-func glyphMirrors() ([]byte, []bool) {
-	glyphMirrorOnce.Do(func() {
-		initGlyphTables()
-		glyphMirror = make([]byte, len(glyphPatterns))
-		glyphMirrorSwap = make([]bool, len(glyphPatterns))
-		for i, p := range glyphPatterns {
-			m := mirrorPattern(p)
-			best, bestDiff, swap := i, 33, false
-			for j, q := range glyphPatterns {
-				if d := bits.OnesCount32(q ^ m); d < bestDiff {
-					best, bestDiff, swap = j, d, false
-				}
-				if d := 32 - bits.OnesCount32(q^m); d < bestDiff {
-					best, bestDiff, swap = j, d, true
-				}
-			}
-			glyphMirror[i], glyphMirrorSwap[i] = byte(best), swap
-		}
-	})
-	return glyphMirror, glyphMirrorSwap
-}
 
 // encodeCells codes cells (glyph indices and fg/bg colours) into a frame:
 // a key frame (palette and cells), a full frame (cells on the palette the
@@ -1335,8 +1233,8 @@ func (e *Encoder) buildCellData(frame Frame, cols, rows int, bw bool) ([]byte, [
 		scaledH = 1
 	}
 
-	xOffset := maxInt(0, (scaledW-w)/2)
-	yOffset := maxInt(0, (scaledH-h)/2)
+	xOffset := max(0, (scaledW-w)/2)
+	yOffset := max(0, (scaledH-h)/2)
 
 	if cap(e.xMap) < w {
 		e.xMap = make([]int, w)
@@ -1839,13 +1737,6 @@ func ensureByteSlice(buf *[]byte, size int) []byte {
 	return (*buf)[:size]
 }
 
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
 func clampByte(v int) int {
 	if v < 0 {
 		return 0
@@ -1987,63 +1878,6 @@ func (e *Encoder) SetBW(on bool) {
 // and then, so the receiver knows the stream is alive.
 func (e *Encoder) SetSkipEmpty(on bool) {
 	e.skipEmpty = on
-}
-
-func (e *Encoder) SetKeyframeInterval(frames int) {
-	e.keyframeInterval = max(0, frames)
-}
-
-// Restart makes the next frame of e the one a new Encoder would make (a
-// keyframe with a palette of its own, nothing of the frames before), the
-// settings and buffers kept, and the cells' results (cellMemo: what a
-// cell's pixels give, a function of them alone): for pictures coded one by
-// one, which a new Encoder each costs its allocations.
-func (e *Encoder) Restart() {
-	*e = Encoder{
-		glyphs: e.glyphs, fgIdx: e.fgIdx, bgIdx: e.bgIdx,
-		fgColors: e.fgColors, bgColors: e.bgColors,
-		xMap: e.xMap, yMap: e.yMap, xOff: e.xOff, rowOff: e.rowOff,
-		cellMemo:   e.cellMemo,
-		match:      e.match,
-		payloadBuf: e.payloadBuf[:0],
-
-		lastPalette:         e.lastPalette[:0],
-		lastPaletteExpanded: e.lastPaletteExpanded[:0],
-		reuseFgIdx:          e.reuseFgIdx,
-		reuseBgIdx:          e.reuseBgIdx,
-		paletteMissed:       e.paletteMissed[:0],
-		palettePatch:        e.palettePatch[:0],
-
-		skipEmpty: e.skipEmpty,
-
-		rcEnc:     rcEncoder{out: e.rcEnc.out[:0]},
-		rcChanged: e.rcChanged,
-		rcPrevG:   e.rcPrevG[:0],
-		rcPrevFg:  e.rcPrevFg[:0],
-		rcPrevBg:  e.rcPrevBg[:0],
-		emptyFg:   e.emptyFg[:0],
-
-		holdBits:   e.holdBits,
-		holdDebug:  e.holdDebug,
-		held:       e.held,
-		prevGlyphs: e.prevGlyphs[:0],
-		prevFg:     e.prevFg[:0],
-		prevBg:     e.prevBg[:0],
-
-		sentGlyphs: e.sentGlyphs[:0],
-		sentFg:     e.sentFg[:0],
-		sentBg:     e.sentBg[:0],
-		changeMask: e.changeMask,
-
-		codeIdx:    e.codeIdx,
-		glyphCache: e.glyphCache,
-		codeGen:    e.codeGen,
-
-		keyframeInterval: e.keyframeInterval,
-		forceBW:          e.forceBW,
-		maxFPS:           e.maxFPS,
-		mirror:           e.mirror,
-	}
 }
 
 // The compact header (appendCompactHeader): a byte compactHeaderTag | the

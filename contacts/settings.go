@@ -72,12 +72,6 @@ func (s *Settings) Save() error {
 // Path is the settings file.
 func (s *Settings) Path() string { return s.path }
 
-// DefaultDir is the folder offered first: contacts beside the configuration
-// (or beside its settings file).
-func DefaultDir(configPath string) string {
-	return filepath.Join(filepath.Dir(configPath), "contacts")
-}
-
 // Noted records a call with a person's device: they come first in the list
 // next time, in that device's colour.
 func (s *Settings) Noted(uid, host string) {

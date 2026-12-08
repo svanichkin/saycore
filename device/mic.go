@@ -35,15 +35,3 @@ func captureGap(epoch time.Time, next uint64, block, rate int, now time.Time) ui
 	}
 	return uint64(lag * time.Duration(rate) / time.Second)
 }
-
-func bytesToInt16Mic(b []byte) []int16 {
-	if len(b)%2 != 0 {
-		b = b[:len(b)-1]
-	}
-	n := len(b) / 2
-	out := make([]int16, n)
-	for i := 0; i < n; i++ {
-		out[i] = int16(b[2*i]) | int16(b[2*i+1])<<8
-	}
-	return out
-}

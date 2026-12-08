@@ -27,7 +27,7 @@ type TCPDialFunc func(host string, port int) (net.Conn, error)
 // ctx ends the dial and the handshake (the line closes: the one called
 // stops ringing); ringing is told when the call rings there (protocol 17),
 // the answer awaited up to ringTimeout. The caller's ring is the caller's
-// to play (main.go).
+// to play (core's Sounds).
 func StartSignalClientTCP(ctx context.Context, localName string, peerAddr string, port int, termSync *TermSizeSync, mediaFactory MediaSessionFactory, dial TCPDialFunc, ringing func()) (stop func() error, done <-chan struct{}, peerHungUp func() bool, err error) {
 	if dial == nil {
 		return nil, nil, nil, fmt.Errorf("tcp dialer is nil")

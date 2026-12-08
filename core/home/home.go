@@ -592,15 +592,6 @@ func (a *App) deviceMenu(uid string, i int) []menu.Item {
 	return append(items, menu.BackItem(), menu.CloseItem())
 }
 
-// deviceTitle is a device in a form's list: its label, else its address,
-// else what it is to get.
-func deviceTitle(d contacts.Device) string {
-	if d.Label == "" && d.Host == "" {
-		return lang.T(lang.HomeLabel)
-	}
-	return labelText(d)
-}
-
 // updater writes changes to a card.
 func (a *App) updater(uid string) func(f func(p *contacts.Person)) {
 	return func(f func(p *contacts.Person)) {

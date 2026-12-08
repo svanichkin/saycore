@@ -44,19 +44,6 @@ func (tss *TermSizeSync) notifyPeer(cols, rows int) {
 	tss.OnPeer(cols, rows)
 }
 
-// sendTermSizeFrame encodes the local viewport request (cols, rows) into a frameTermSize
-// control frame and sends it to the peer. Dimensions are clamped to 16-bit.
-func sendTermSizeFrame(conn net.Conn, cols, rows int) error {
-	if conn == nil {
-		return nil
-	}
-	payload, ok := encodeTermSizeFrame(cols, rows)
-	if !ok {
-		return nil
-	}
-	return writeFrameSafe(conn, frameTermSize, payload)
-}
-
 // pixelVideo: this side shows the peer's video in pixels (the window, with
 // Babe's smooth coder): its size requests say so (termSizePixels), and the
 // peer sends the camera's picture in the pane's shape, not shrunk to the

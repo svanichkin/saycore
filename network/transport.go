@@ -21,17 +21,6 @@ func (k TransportKind) String() string {
 	return string(k)
 }
 
-func ParseTransportKind(raw string) (TransportKind, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "ygg", "yggdrasil":
-		return TransportYggdrasil, nil
-	case "plain", "ip", "tcp", "tcpudp", "udp":
-		return "", fmt.Errorf("transport %q is gone: calls go over Yggdrasil only (encrypted)", raw)
-	default:
-		return "", fmt.Errorf("unsupported transport %q", raw)
-	}
-}
-
 type Transport interface {
 	Kind() TransportKind
 	LocalAddr() string

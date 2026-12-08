@@ -47,22 +47,9 @@ func (ka *tcpKeepalive) newPing() []byte {
 			delete(ka.pending, pendingID)
 		}
 	}
-	callstate.NotePingsOut(ka.oldestPendingLocked())
 	payload := make([]byte, pingPayloadLen)
 	binary.BigEndian.PutUint64(payload, id)
 	return payload
-}
-
-// oldestPendingLocked is when the oldest unanswered ping was sent (zero:
-// none). ka.mu is held.
-func (ka *tcpKeepalive) oldestPendingLocked() time.Time {
-	var oldest time.Time
-	for _, at := range ka.pending {
-		if oldest.IsZero() || at.Before(oldest) {
-			oldest = at
-		}
-	}
-	return oldest
 }
 
 func (ka *tcpKeepalive) pongPayload(ping []byte) []byte {
@@ -103,7 +90,6 @@ func (ka *tcpKeepalive) acceptPong(payload []byte) (time.Duration, float64, bool
 				delete(ka.pending, pid)
 			}
 		}
-		callstate.NotePingsOut(ka.oldestPendingLocked())
 	}
 	ka.mu.Unlock()
 	if !ok {
@@ -141,8 +127,7 @@ func startTCPKeepalive(ctx context.Context, conn net.Conn, interval, timeout tim
 		timeout = interval * 3
 	}
 
-	callstate.ResetPathQueue() // a new call: its own usual round trip
-	callstate.NewPeer()        // and the peer's wishes for our video and sound not yet told
+	callstate.NewPeer() // a new call: the peer's wishes for our video and sound not yet told
 	ka := &tcpKeepalive{
 		lastPong: time.Now(),
 		timeout:  timeout,

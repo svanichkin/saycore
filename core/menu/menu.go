@@ -1,8 +1,7 @@
 // Package menu is Say's menu as a model, whoever draws it: its items (a
 // tree: an item opens a column of its own), and the commands the menu's
-// code gives the screen that shows it (Screen). Say's terminal and window
-// draw it as columns (package ui, its rules in CLAUDE.md «Интерфейс»), the
-// tray as a menu of its own, a phone as native lists.
+// code gives the screen that shows it (Screen). A terminal may draw it as
+// columns, a tray as a menu of its own, a phone as native lists.
 package menu
 
 import (
