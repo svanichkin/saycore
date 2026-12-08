@@ -1,0 +1,6 @@
+.DS_Store
+*.log
+*.test
+*.out
+go.work
+go.work.sum
