@@ -7,7 +7,6 @@ import (
 	"github.com/svanichkin/saycore/core/callstate"
 	"github.com/svanichkin/saycore/core/chat"
 	"github.com/svanichkin/saycore/core/screen"
-	"github.com/svanichkin/saycore/lang"
 	"github.com/svanichkin/saycore/snow"
 	"log"
 	"net"
@@ -403,7 +402,7 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 			case err != nil:
 				log.Printf("[audio] the peer sends %q, which this version cannot decode: %v", peerCodec, err)
 				rxCodec = peerCodec
-				chat.Add(lang.T(lang.UnknownCodec, peerCodec), false)
+				chat.AddNote(chat.NoteUnknownCodec, peerCodec)
 			case peerFrame != frameSamples:
 				return nil, fmt.Errorf("peer codec %s uses %d-sample frames, ours %d", peerCodec, peerFrame, frameSamples)
 			default:
@@ -412,7 +411,7 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		}
 		log.Printf("[audio] sending voice as %s, receiving %s", audioCodec, rxCodec)
 		if rxCodec != audioCodec {
-			chat.Add(lang.T(lang.Codecs, audioCodecLabel(audioCodec), audioCodecLabel(rxCodec)), false)
+			chat.AddNote(chat.NoteCodecs, audioCodecLabel(audioCodec), audioCodecLabel(rxCodec))
 		}
 		audioSpeakerOut = device.NewPlaybackQueue(audioBufferMaxFrames)
 		audioNetIn = make(chan []byte, audioBufferMaxFrames)

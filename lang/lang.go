@@ -1,5 +1,4 @@
-// Package lang holds what the core says to the user (the menu, where a call
-// made is, the files in the chat), in the user's language: the system's
+// Package lang holds what the core says to the user (the menu), in the user's language: the system's
 // (UseSystem) or the one the app sets (Set). English is the default and
 // fills any gap. An app's own texts are read the same way (Load), in the
 // language in use here.
@@ -25,41 +24,6 @@ import (
 type Key string
 
 const (
-	Dialing             Key = "Dialing"
-	Punching            Key = "Punching"
-	Redial              Key = "Redial"
-	Attempt             Key = "Attempt"
-	Uplink              Key = "Uplink"
-	Handshake           Key = "Handshake"
-	SignalLost          Key = "SignalLost"
-	Rerouting           Key = "Rerouting"
-	LineBusy            Key = "LineBusy"
-	RingingThere        Key = "RingingThere"
-	BusyRetry           Key = "BusyRetry"
-	NoCarrier           Key = "NoCarrier"
-	Retry               Key = "Retry"
-	Mismatch            Key = "Mismatch"
-	PeerRuns            Key = "PeerRuns"
-	YouRun              Key = "YouRun"
-	PatchBoth           Key = "PatchBoth"
-	OlderVersion        Key = "OlderVersion"
-	ThisVersion         Key = "ThisVersion"
-	LegacyPeer          Key = "LegacyPeer"
-	UnknownCodec        Key = "UnknownCodec"
-	Codecs              Key = "Codecs"
-	MsgFailed           Key = "MsgFailed"
-	WaitFile            Key = "WaitFile"
-	Sending             Key = "Sending"
-	Receiving           Key = "Receiving"
-	Sent                Key = "Sent"
-	Unconfirmed         Key = "Unconfirmed"
-	Received            Key = "Received"
-	RxFailed            Key = "RxFailed"
-	RxInterrupted       Key = "RxInterrupted"
-	TxFailed            Key = "TxFailed"
-	NotRegular          Key = "NotRegular"
-	PeerSaid            Key = "PeerSaid"
-	AwaitConfirm        Key = "AwaitConfirm"
 	MenuMic             Key = "MenuMic"
 	MenuCam             Key = "MenuCam"
 	MenuPeerSound       Key = "MenuPeerSound"
@@ -225,14 +189,6 @@ func Code() string {
 
 // T is the core's text for k, as Texts.T.
 func T(k Key, args ...any) string { return own.T(k, args...) }
-
-// En is the text for k in English, as T does it: for the log.
-func En(k Key, args ...any) string {
-	if len(args) == 0 {
-		return own.tables["en"][k]
-	}
-	return fmt.Sprintf(own.tables["en"][k], args...)
-}
 
 // Supported lists the language codes Say speaks.
 func Supported() []string {

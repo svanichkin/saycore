@@ -3,7 +3,6 @@ package tcp
 import (
 	"fmt"
 	"github.com/svanichkin/saycore/core/chat"
-	"github.com/svanichkin/saycore/lang"
 	"github.com/svanichkin/saycore/mediactrl"
 	"log"
 	"strconv"
@@ -300,32 +299,14 @@ func compatible(peer PeerInfo) bool {
 // IncompatibleError reports a peer whose protocol version does not fit.
 type IncompatibleError struct{ Peer PeerInfo }
 
+// Error says it for the log; a screen says it from Peer, LocalApp and
+// ProtocolVersion.
 func (e *IncompatibleError) Error() string {
-	return IncompatibleText(e.Peer)
-}
-
-// IncompatibleText explains an incompatible peer to the user.
-func IncompatibleText(peer PeerInfo) string {
-	return incompatibleText(peer, lang.T)
-}
-
-// incompatibleText says it with t: in the user's language (lang.T) or in
-// English for the log (lang.En).
-func incompatibleText(peer PeerInfo, t func(lang.Key, ...any) string) string {
-	app := peer.App
+	app := e.Peer.App
 	if app == "" {
-		app = t(lang.OlderVersion)
+		app = "an older version"
 	}
-	ours := LocalApp()
-	if ours == "" {
-		ours = t(lang.ThisVersion)
-	}
-	return strings.Join([]string{
-		t(lang.Mismatch),
-		t(lang.PeerRuns, app, peer.Proto),
-		t(lang.YouRun, ours, ProtocolVersion),
-		t(lang.PatchBoth),
-	}, "\n")
+	return fmt.Sprintf("protocol mismatch: the peer runs Say %s (protocol %d), we %s (protocol %d)", app, e.Peer.Proto, LocalApp(), ProtocolVersion)
 }
 
 // notePeer tells the user in the chat about a peer from before protocol
@@ -333,7 +314,7 @@ func incompatibleText(peer PeerInfo, t func(lang.Key, ...any) string) string {
 func notePeer(peer PeerInfo) {
 	if peer.Legacy {
 		log.Printf("[p2p] the peer runs an older Say without version info (protocol 1)")
-		chat.Add(lang.T(lang.LegacyPeer), false)
+		chat.AddNote(chat.NoteOlderPeer)
 		return
 	}
 	log.Printf("[p2p] peer runs Say %s (protocol %d), sends voice as %s", peer.App, peer.Proto, peer.AudioCodec)

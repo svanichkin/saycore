@@ -35,7 +35,7 @@ Anything else can be too.
 | Package | What it is |
 | --- | --- |
 | `api` | The one door: settings, start, calls, the menu, chat, video, colours. Plain types, so `gomobile` binds it as is. |
-| `core/...` | Calls, the menu's model, chat, captions, call state, the screen's contract. |
+| `core/...` | Calls, the menu's model, chat, call state, the screen's contract. |
 | `network/...` | The node, the transport, the handshake and control (`tcp`), the media (`udp`), the push relay. |
 | `codec` | The video frames: cells and pixels. |
 | `device` | Camera, microphone, speaker. |
@@ -71,6 +71,10 @@ api.ListenOn(myEvents, port) // calls coming in: Ringing, then api.Answer
 ```
 
 A call out: `api.CallAddress(addr, way, ghost)`; hanging up: `api.HangUp()`.
+Where a call made is (`api.Dialing`: the step, the try, the reason), the files in
+the chat (`Message.File`: bytes, speed, state) and the figures under the views
+(`api.FiguresOf`) come as data: the words are the app's.
+
 The core makes no sounds of its own: what the caller hears (`api.SetSounds`),
 the ring of a call coming in (`Events.Ringing`) and the menu's are the app's;
 so is the clipboard (`api.SetClipboard`).

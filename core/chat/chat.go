@@ -7,19 +7,70 @@
 package chat
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/svanichkin/saycore/lang"
 )
 
-// Message is one entry of the conversation: Local, ours.
+// Message is one entry of the conversation: Local, ours. It is words
+// (Text), a file (File) or a note of the core's own (Note): a screen says
+// the last two in its own words.
 type Message struct {
 	Text  string
 	Local bool
+	File  *File // never changed in place: an update is another File
+	Note  *Note
+}
+
+// File is a file in the chat, where it is now.
+type File struct {
+	Name        string
+	State       string        // FileSending and the others
+	Done, Total int64         // bytes
+	Rate        float64       // bytes a second now (0: not known yet)
+	Took        time.Duration // sent, received: the whole of it
+	Reason      string        // failed: why (NotRegular, or the system's words)
+	AtPeer      bool          // the reason is the peer's
+}
+
+// A file's states.
+const (
+	FileWaiting     = "waiting"     // not sent: another is being sent
+	FileSending     = "sending"     // going to the peer
+	FileConfirming  = "confirming"  // gone, the peer has not said it is saved
+	FileSent        = "sent"        // saved there
+	FileUnconfirmed = "unconfirmed" // gone, the peer never said
+	FileReceiving   = "receiving"   // coming
+	FileReceived    = "received"    // saved here
+	FileInterrupted = "interrupted" // was coming: the call ended, or another came
+	FileFailed      = "failed"      // not sent (Local) or not received: Reason
+)
+
+// NotRegular is the Reason of a file that is not a regular one.
+const NotRegular = "not a regular file"
+
+// Note is what the core has to tell among the messages: Kind, and its
+// words (an error's, the codecs' names).
+type Note struct {
+	Kind string
+	Args []string
+}
+
+// The notes' kinds.
+const (
+	NoteSendFailed   = "sendFailed"   // a message not sent: the error
+	NoteOlderPeer    = "olderPeer"    // the peer's Say is from before protocol versions
+	NoteUnknownCodec = "unknownCodec" // the peer's voice cannot be decoded: its codec
+	NoteCodecs       = "codecs"       // the two voices' codecs differ: ours, theirs
+)
+
+// AddNote puts a note in the conversation, on the peer's side.
+func AddNote(kind string, args ...string) {
+	state.Lock()
+	appendLocked(Message{Note: &Note{Kind: kind, Args: args}})
+	state.Unlock()
+	changed()
 }
 
 var state struct {
@@ -158,7 +209,7 @@ func SendFile(path string) bool {
 		return false
 	}
 	if state.sending.active {
-		appendLocked(Message{Text: lang.T(lang.WaitFile, filepath.Base(path)), Local: true})
+		appendLocked(Message{Local: true, File: &File{Name: filepath.Base(path), State: FileWaiting}})
 		state.Unlock()
 		changed()
 		return false
@@ -192,84 +243,56 @@ func appendLocked(m Message) {
 	}
 }
 
-// setLiveLocked shows text in e's chat entry, adding the entry if needed.
-func setLiveLocked(e *liveEntry, local bool, text string) {
+// setLiveLocked shows f in e's chat entry, adding the entry if needed.
+func setLiveLocked(e *liveEntry, local bool, f File) {
+	f.Name = filepath.Base(f.Name)
 	if e.idx > 0 && e.idx <= len(state.messages) {
-		state.messages[e.idx-1].Text = text
+		state.messages[e.idx-1].File = &f
 		return
 	}
-	appendLocked(Message{Text: text, Local: local})
+	appendLocked(Message{Local: local, File: &f})
 	e.idx = len(state.messages)
 }
 
-// progressText describes a transfer in progress: how much of how much, the
-// percentage and the current speed.
-func progressText(verb, name string, done, total int64, rate *transferRate) string {
-	pct := int64(0)
-	if total > 0 {
-		pct = done * 100 / total
-	}
-	text := fmt.Sprintf("%s %s  %s / %s  %d%%", verb, filepath.Base(name), FormatBytes(done), FormatBytes(total), pct)
-	if speed := rate.observe(done, time.Now()); speed > 0 {
-		text += "  " + FormatByteRate(speed)
-	}
-	return text
-}
-
-// SetTransferProgress shows the progress of the file being sent in its chat
-// entry on our side.
-func SetTransferProgress(name string, sent, total int64) {
+// Sending shows the file being sent in its chat entry on our side:
+// FileSending, or FileConfirming once it is all gone.
+func Sending(f File) {
 	state.Lock()
-	setLiveLocked(&state.sending, true, progressText(lang.T(lang.Sending), name, sent, total, &state.sending.rate))
+	if f.State == FileSending {
+		f.Rate = state.sending.rate.observe(f.Done, time.Now())
+	}
+	setLiveLocked(&state.sending, true, f)
 	state.Unlock()
 	changed()
 }
 
-// SetTransferStatus shows a status of the file being sent (e.g. waiting for
-// the peer's confirmation) in its chat entry.
-func SetTransferStatus(text string) {
-	state.Lock()
-	setLiveLocked(&state.sending, true, text)
-	state.Unlock()
-	changed()
-}
-
-// FinishTransfer replaces the sent file's entry with the result; another
+// FinishSending replaces the sent file's entry with how it ended; another
 // file can be sent after it.
-func FinishTransfer(text string) {
+func FinishSending(f File) {
 	state.Lock()
-	setLiveLocked(&state.sending, true, text)
+	setLiveLocked(&state.sending, true, f)
 	state.sending = liveEntry{}
 	state.Unlock()
 	changed()
 }
 
-// SetReceiveProgress shows an incoming file's progress in its chat entry on
-// the peer's side; FinishReceive replaces it with the result.
-func SetReceiveProgress(name string, received, total int64) {
+// Receiving shows how far an incoming file is in its chat entry, on the
+// peer's side; FinishReceiving replaces it with how it ended.
+func Receiving(name string, received, total int64) {
 	state.Lock()
 	state.receiving.active = true
-	setLiveLocked(&state.receiving, false, progressText(lang.T(lang.Receiving), name, received, total, &state.receiving.rate))
+	setLiveLocked(&state.receiving, false, File{Name: name, State: FileReceiving, Done: received, Total: total,
+		Rate: state.receiving.rate.observe(received, time.Now())})
 	state.Unlock()
 	changed()
 }
 
-// FinishReceive replaces the incoming file's entry with the result, or adds
-// it as a new entry if there is none.
-func FinishReceive(text string) {
+// FinishReceiving replaces the incoming file's entry with how it ended, or
+// adds it as a new entry if there is none.
+func FinishReceiving(f File) {
 	state.Lock()
-	setLiveLocked(&state.receiving, false, text)
+	setLiveLocked(&state.receiving, false, f)
 	state.receiving = liveEntry{}
 	state.Unlock()
 	changed()
-}
-
-// TransferSummary describes a finished transfer for its chat entry:
-// size, average speed and time.
-func TransferSummary(size int64, elapsed time.Duration) string {
-	text := FormatBytes(size)
-	if elapsed > 0 && size > 0 {
-		text += ", " + FormatByteRate(float64(size)/elapsed.Seconds()) + ", " + elapsed.Round(100*time.Millisecond).String()
-	}
-	return text
 }

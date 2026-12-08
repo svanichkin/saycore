@@ -1,45 +1,6 @@
 package chat
 
-import (
-	"fmt"
-	"time"
-)
-
-// FormatBytes renders a size with a unit that fits it: B, kB, MB or GB
-// (1024-based), with one decimal below 10 units ("3.4 MB", "512 kB").
-func FormatBytes(n int64) string {
-	if n < 1024 {
-		return fmt.Sprintf("%d B", max64(n, 0))
-	}
-	value := float64(n)
-	for _, unit := range []string{"kB", "MB", "GB", "TB"} {
-		value /= 1024
-		if value < 1024 || unit == "TB" {
-			if value < 10 {
-				return fmt.Sprintf("%.1f %s", value, unit)
-			}
-			return fmt.Sprintf("%.0f %s", value, unit)
-		}
-	}
-	return ""
-}
-
-// FormatByteRate renders a transfer speed like the call captions: Bps, kBps,
-// MBps or GBps (bytes per second).
-func FormatByteRate(bytesPerSecond float64) string {
-	if bytesPerSecond <= 0 {
-		return "0 Bps"
-	}
-	s := FormatBytes(int64(bytesPerSecond + 0.5))
-	return s + "ps"
-}
-
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
-}
+import "time"
 
 // transferRate measures the current transfer speed over the last couple of
 // seconds, so it follows changes but does not jump with every chunk.

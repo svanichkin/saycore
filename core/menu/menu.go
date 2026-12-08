@@ -167,9 +167,8 @@ type Screen interface {
 	Blink(key string)
 	// DialCancel is what cancels a call being dialled (nil: nothing).
 	DialCancel(f func())
-	// Status: where a call made from the menu is (lines of words: dialling
-	// whom, it rings there, connected, the line busy, the reason it failed).
-	Status(text string)
+	// Dialled: where a call made from the menu is has changed.
+	Dialled()
 }
 
 // Several screens may show the menu at once (Say's window and its tray,
@@ -250,7 +249,7 @@ func (none) Descend([]string)     {}
 func (none) OpenKey(string)       {}
 func (none) Blink(string)         {}
 func (none) DialCancel(func())    {}
-func (none) Status(string)        {}
+func (none) Dialled()             {}
 
 // BackItem is the way back (the column before), CloseItem the way out (back
 // to the first column, or quit from it): every column's last two.

@@ -40,8 +40,10 @@ func DemoRates(txAudio, txVideo, rxAudio, rxVideo float64, rtt time.Duration) {
 
 // DemoSending shows the file being sent (ChatSendFile's path) as sent of
 // total bytes; DemoReceiving, a file named name coming, received of total.
-func DemoSending(path string, sent, total int64) { chat.SetTransferProgress(path, sent, total) }
+func DemoSending(path string, sent, total int64) {
+	chat.Sending(chat.File{Name: path, State: chat.FileSending, Done: sent, Total: total})
+}
 
 func DemoReceiving(name string, received, total int64) {
-	chat.SetReceiveProgress(name, received, total)
+	chat.Receiving(name, received, total)
 }

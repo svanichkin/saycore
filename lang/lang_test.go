@@ -35,14 +35,14 @@ func TestMatch(t *testing.T) {
 
 func TestSet(t *testing.T) {
 	defer lang.Set("en")
-	if !lang.Set("ja-JP") || lang.Code() != "ja" || lang.T(lang.Retry, 3) != "3 秒後に再試行" {
-		t.Fatalf("ja: %s %q", lang.Code(), lang.T(lang.Retry, 3))
+	if !lang.Set("ja-JP") || lang.Code() != "ja" || lang.T(lang.HomeGhost) == "" {
+		t.Fatalf("ja: %s %q", lang.Code(), lang.T(lang.HomeGhost))
 	}
 	if lang.Set("xx") || lang.Code() != "ja" {
 		t.Fatal("a language not spoken was set")
 	}
 	lang.Set("en")
-	if lang.T(lang.Attempt, 2) != "Attempt #2" {
-		t.Fatalf("English: %q", lang.T(lang.Attempt, 2))
+	if got := lang.T(lang.HomeGhost); got != lang.Own().In("en")[lang.HomeGhost] {
+		t.Fatalf("English: %q", got)
 	}
 }

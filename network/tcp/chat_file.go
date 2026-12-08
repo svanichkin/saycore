@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"github.com/svanichkin/saycore/core/chat"
-	"github.com/svanichkin/saycore/lang"
 	"io"
 	"log"
 	"net"
@@ -230,7 +229,7 @@ func encodeFileResult(id uint32, status byte, msg string) []byte {
 func installChatActions(conn net.Conn, pacer *adaptiveFilePacer) {
 	chat.SetActions(func(text string) {
 		if err := writeFrameSafe(conn, frameChat, []byte(text)); err != nil {
-			chat.Add(lang.T(lang.MsgFailed, err.Error()), false)
+			chat.AddNote(chat.NoteSendFailed, err.Error())
 			return
 		}
 	}, func(path string) { sendFile(conn, path, pacer) })
@@ -248,7 +247,7 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 		}
 	}
 	fail := func(id uint32, name, msg string) {
-		chat.FinishReceive(lang.T(lang.RxFailed, name, msg))
+		chat.FinishReceiving(chat.File{Name: name, State: chat.FileFailed, Reason: msg})
 		reply(id, fileResultFailed, msg)
 	}
 	switch t {
@@ -296,7 +295,7 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 		tmp := f.Name()
 		abortIncoming(incoming)
 		*incoming = &incomingFile{id: id, name: name, total: total, tmp: tmp, file: f, began: time.Now()}
-		chat.SetReceiveProgress(name, 0, total)
+		chat.Receiving(name, 0, total)
 	case frameFileChunk:
 		f := *incoming
 		if f == nil || f.file == nil || len(payload) < 12 || binary.BigEndian.Uint32(payload[:4]) != f.id {
@@ -309,7 +308,7 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 		}
 		n, err := f.file.Write(chunk)
 		f.received += int64(n)
-		chat.SetReceiveProgress(f.name, f.received, f.total)
+		chat.Receiving(f.name, f.received, f.total)
 		if err == nil && n != len(chunk) {
 			err = io.ErrShortWrite
 		}
@@ -339,7 +338,7 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 			fail(f.id, f.name, err.Error())
 			return
 		}
-		chat.FinishReceive(lang.T(lang.Received, filepath.Base(dest), chat.TransferSummary(f.received, time.Since(f.began))))
+		chat.FinishReceiving(chat.File{Name: dest, State: chat.FileReceived, Done: f.received, Total: f.received, Took: time.Since(f.began)})
 		reply(f.id, fileResultSaved, "")
 	}
 }
@@ -350,7 +349,7 @@ func abortIncoming(incoming **incomingFile) {
 	if *incoming == nil {
 		return
 	}
-	chat.FinishReceive(lang.T(lang.RxInterrupted, (*incoming).name))
+	chat.FinishReceiving(chat.File{Name: (*incoming).name, State: chat.FileInterrupted})
 	closeIncoming(incoming)
 }
 
@@ -372,19 +371,19 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 
 	name := filepath.Base(path)
 	var size int64
-	finish := func(sent int64, msg string) {
-		chat.FinishTransfer(msg)
+	fail := func(reason string, atPeer bool) {
+		chat.FinishSending(chat.File{Name: name, State: chat.FileFailed, Total: size, Reason: reason, AtPeer: atPeer})
 	}
 
 	f, err := os.Open(path)
 	if err != nil {
-		finish(0, lang.T(lang.TxFailed, name, err.Error()))
+		fail(err.Error(), false)
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		finish(0, lang.T(lang.TxFailed, name, lang.T(lang.NotRegular)))
+		fail(chat.NotRegular, false)
 		return
 	}
 	size = info.Size()
@@ -403,14 +402,13 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 	binary.BigEndian.PutUint16(start[12:14], uint16(len(name)))
 	copy(start[14:], name)
 	if err := writeFrameSafe(conn, frameFileStart, start); err != nil {
-		finish(0, lang.T(lang.TxFailed, name, err.Error()))
+		fail(err.Error(), false)
 		return
 	}
-	chat.SetTransferProgress(name, 0, size)
+	chat.Sending(chat.File{Name: name, State: chat.FileSending, Total: size})
 	began := time.Now()
-	// sentSummary is the final chat entry: size, average speed and time.
-	sentSummary := func() string {
-		return lang.T(lang.Sent, name, chat.TransferSummary(size, time.Since(began)))
+	sentAll := func(state string) { // the final chat entry: size and time
+		chat.FinishSending(chat.File{Name: name, State: state, Done: size, Total: size, Took: time.Since(began)})
 	}
 
 	buf := make([]byte, fileChunkBytes)
@@ -420,7 +418,7 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 		select {
 		case res := <-results:
 			if !res.saved {
-				finish(sent, lang.T(lang.TxFailed, name, lang.T(lang.PeerSaid, res.msg)))
+				fail(res.msg, true)
 				return
 			}
 		default:
@@ -432,38 +430,38 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 			binary.BigEndian.PutUint64(chunk[4:12], uint64(sent))
 			copy(chunk[12:], buf[:n])
 			if err := writeFrameSafe(conn, frameFileChunk, chunk); err != nil {
-				finish(sent, lang.T(lang.TxFailed, name, err.Error()))
+				fail(err.Error(), false)
 				return
 			}
 			sent += int64(n)
-			chat.SetTransferProgress(name, sent, size)
+			chat.Sending(chat.File{Name: name, State: chat.FileSending, Done: sent, Total: size})
 			pacer.waitAfterChunk(n)
 		}
 		if readErr == io.EOF {
 			break
 		}
 		if readErr != nil {
-			finish(sent, lang.T(lang.TxFailed, name, readErr.Error()))
+			fail(readErr.Error(), false)
 			return
 		}
 	}
 	end := make([]byte, 4)
 	binary.BigEndian.PutUint32(end, id)
 	if err := writeFrameSafe(conn, frameFileEnd, end); err != nil {
-		finish(sent, lang.T(lang.TxFailed, name, err.Error()))
+		fail(err.Error(), false)
 		return
 	}
 
-	chat.SetTransferStatus(lang.T(lang.AwaitConfirm, name))
+	chat.Sending(chat.File{Name: name, State: chat.FileConfirming, Done: sent, Total: size})
 	select {
 	case res := <-results:
 		if res.saved {
-			finish(sent, sentSummary())
+			sentAll(chat.FileSent)
 		} else {
-			finish(sent, lang.T(lang.TxFailed, name, lang.T(lang.PeerSaid, res.msg)))
+			fail(res.msg, true)
 		}
 	case <-time.After(fileResultTimeout):
-		finish(sent, lang.T(lang.Unconfirmed, sentSummary()))
+		sentAll(chat.FileUnconfirmed)
 	}
 }
 

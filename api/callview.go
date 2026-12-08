@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/svanichkin/saycore/core/callstate"
 	"github.com/svanichkin/saycore/core/menu"
 	"github.com/svanichkin/saycore/core/screen"
+	"github.com/svanichkin/saycore/network/tcp"
 )
 
 // A call's views: their menus (core/callmenu): a tap on our view opens ours (the
@@ -116,12 +118,47 @@ type Peer struct {
 	Avatar *Avatar `json:"avatar,omitempty"`
 }
 
-// Dial is where a call made is (core.DialParts): Head what happens
-// (Dialing, Line busy), Target the peer as shown, Detail the step's own.
+// Dial is where a call made is: Step, the peer as shown (Target) and what
+// the step has to tell; an app says it in its own words.
 type Dial struct {
-	Head   string `json:"head"`
-	Target string `json:"target,omitempty"`
-	Detail string `json:"detail,omitempty"`
+	Step    string `json:"step"`
+	Target  string `json:"target,omitempty"`
+	Attempt int    `json:"attempt,omitempty"` // calling: which try it is
+	Retry   int    `json:"retry,omitempty"`   // busy, failed: tried again in so many seconds (0: no more)
+	Reason  string `json:"reason,omitempty"`  // failed: why, in English
+	// incompatible: the two Says' versions ("": not known) and protocols.
+	PeerApp   string `json:"peerApp,omitempty"`
+	PeerProto int    `json:"peerProto,omitempty"`
+	OurApp    string `json:"ourApp,omitempty"`
+	OurProto  int    `json:"ourProto,omitempty"`
+}
+
+// A call's steps (Dial.Step).
+const (
+	DialCalling      = "calling"      // a try begins
+	DialRinging      = "ringing"      // it rings there
+	DialConnected    = "connected"    // answered
+	DialLost         = "lost"         // it dropped and is dialled again
+	DialBusy         = "busy"         // on another call
+	DialFailed       = "failed"       // not reached
+	DialIncompatible = "incompatible" // the versions cannot talk
+)
+
+var dialSteps = map[core.DialStep]string{
+	core.DialCalling: DialCalling, core.DialRingingThere: DialRinging, core.DialConnected: DialConnected, core.DialLost: DialLost,
+	core.DialBusy: DialBusy, core.DialFailed: DialFailed, core.DialIncompatible: DialIncompatible,
+}
+
+func dialOf(e core.DialEvent) *Dial {
+	d := &Dial{Step: dialSteps[e.Step], Target: e.Target, Attempt: e.Attempt, Retry: int(e.Retry.Seconds())}
+	if e.Err != nil {
+		d.Reason = e.Err.Error()
+	}
+	var inc *tcp.IncompatibleError
+	if errors.As(e.Err, &inc) {
+		d.PeerApp, d.PeerProto, d.OurApp, d.OurProto = inc.Peer.App, inc.Peer.Proto, tcp.LocalApp(), tcp.ProtocolVersion
+	}
+	return d
 }
 
 var talk struct {
@@ -150,8 +187,7 @@ func PeerHost() string {
 func noteDial(e *core.DialEvent) {
 	var d *Dial
 	if e != nil {
-		head, target, detail := core.DialParts(*e)
-		d = &Dial{Head: head, Target: target, Detail: detail}
+		d = dialOf(*e)
 	}
 	talk.Lock()
 	talk.dial = d

@@ -29,11 +29,55 @@ func (w *ChatWatch) Stop() {
 	}
 }
 
-// Message is a line of the conversation: Local, ours.
+// Message is an entry of the conversation: Local, ours. It is words (Text),
+// a file (File) or a note of the core's own (Note): an app says the last
+// two in its own words.
 type Message struct {
-	Text  string `json:"text"`
+	Text  string `json:"text,omitempty"`
 	Local bool   `json:"local,omitempty"`
+	File  *File  `json:"file,omitempty"`
+	Note  *Note  `json:"note,omitempty"`
 }
+
+// File is a file in the chat, where it is now.
+type File struct {
+	Name    string  `json:"name"`
+	State   string  `json:"state"`             // FileSending and the others
+	Done    int64   `json:"done"`              // bytes
+	Total   int64   `json:"total"`             // bytes
+	Rate    float64 `json:"rate,omitempty"`    // bytes a second now (0: not known yet)
+	Seconds float64 `json:"seconds,omitempty"` // sent, received: the whole of it
+	Reason  string  `json:"reason,omitempty"`  // failed: why (FileNotRegular, or the system's words)
+	AtPeer  bool    `json:"atPeer,omitempty"`  // the reason is the peer's
+}
+
+// A file's states (File.State), and the reason of one that cannot be sent.
+const (
+	FileWaiting     = chat.FileWaiting     // not sent: another is being sent
+	FileSending     = chat.FileSending     // going to the peer
+	FileConfirming  = chat.FileConfirming  // gone, the peer has not said it is saved
+	FileSent        = chat.FileSent        // saved there
+	FileUnconfirmed = chat.FileUnconfirmed // gone, the peer never said
+	FileReceiving   = chat.FileReceiving   // coming
+	FileReceived    = chat.FileReceived    // saved here
+	FileInterrupted = chat.FileInterrupted // was coming: the call ended, or another came
+	FileFailed      = chat.FileFailed      // not sent (Local) or not received: Reason
+	FileNotRegular  = chat.NotRegular
+)
+
+// Note is what the core has to tell among the messages: Kind, and its words.
+type Note struct {
+	Kind string   `json:"kind"`
+	Args []string `json:"args,omitempty"`
+}
+
+// The notes' kinds (Note.Kind).
+const (
+	NoteSendFailed   = chat.NoteSendFailed   // a message not sent: the error
+	NoteOlderPeer    = chat.NoteOlderPeer    // the peer's Say is from before protocol versions
+	NoteUnknownCodec = chat.NoteUnknownCodec // the peer's voice cannot be decoded: its codec
+	NoteCodecs       = chat.NoteCodecs       // the two voices' codecs differ: ours, theirs
+)
 
 // WatchChat tells c of the conversation's changes and of a call's chat
 // beginning and ending, until Stop: every screen showing the chat
@@ -49,11 +93,17 @@ func Messages() []Message {
 	out := make([]Message, len(ms))
 	for i, m := range ms {
 		out[i] = Message{Text: m.Text, Local: m.Local}
+		if f := m.File; f != nil {
+			out[i].File = &File{Name: f.Name, State: f.State, Done: f.Done, Total: f.Total, Rate: f.Rate, Seconds: f.Took.Seconds(), Reason: f.Reason, AtPeer: f.AtPeer}
+		}
+		if n := m.Note; n != nil {
+			out[i].Note = &Note{Kind: n.Kind, Args: n.Args}
+		}
 	}
 	return out
 }
 
-// ChatNote puts a line of Say's own in the conversation, on the peer's
+// ChatNote puts a line of the app's own in the conversation, on the peer's
 // side, not sent (Not connected).
 func ChatNote(text string) { chat.Add(text, false) }
 

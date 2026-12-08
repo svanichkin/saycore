@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/svanichkin/saycore/core/chat"
-	"github.com/svanichkin/saycore/lang"
 	"log"
 	"net"
 	"strings"
@@ -115,7 +114,7 @@ func serverHandleIncoming(conn net.Conn, owner *callOwner, nameOf func(host stri
 	logs.LogV("[p2p] call from %s (%s)", friendLabel, hostOnly)
 
 	if !compatible(peer) {
-		log.Printf("[p2p] rejected call from %s (%s): %s", friendLabel, hostOnly, strings.ReplaceAll(incompatibleText(peer, lang.En), "\n", " · "))
+		log.Printf("[p2p] rejected call from %s (%s): %v", friendLabel, hostOnly, &IncompatibleError{Peer: peer})
 		_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 		fmt.Fprint(conn, helloLine(incompatibleReply, ourName(conf.HostnameOr("me"))))
 		return

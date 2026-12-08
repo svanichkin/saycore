@@ -41,9 +41,8 @@ type MenuEvents interface {
 	Blink(key string)
 	// Show: the menu (true) or the call's status (false: a call dialled).
 	Show(on bool)
-	// Status: where a call made from the menu is (lines of words: dialling
-	// whom, it rings there, connected, the line busy, the reason it failed).
-	Status(text string)
+	// Dialled: where a call made from the menu is has changed (Dialing).
+	Dialled()
 }
 
 // A switch's states (Item.State), and what an item does, for the app's
@@ -290,11 +289,11 @@ func Redial(host string, port int) error {
 }
 
 // dialStatus: the call being dialled is at e: the menu's screen in use
-// shows it (a phone's app, the tray's: MenuEvents.Status; Say's window:
+// shows it (a phone's app, the tray's: MenuEvents.Dialled; Say's window:
 // its «Вызов»).
 func dialStatus(e core.DialEvent) {
 	noteDial(&e)
-	menu.Get().Status(core.DialText(e))
+	menu.Get().Dialled()
 }
 
 // stopMenu stops asking who is online (Stop).
@@ -619,7 +618,7 @@ func (l *listener) Show(on bool)           { l.ev.Show(on) }
 func (l *listener) Refresh()               { l.ev.Changed() }
 func (l *listener) Flash(key, text string) { l.ev.Flash(key, text) }
 func (l *listener) Blink(key string)       { l.ev.Blink(key) }
-func (l *listener) Status(text string)     { l.ev.Status(text) }
+func (l *listener) Dialled()               { l.ev.Dialled() }
 
 // DialCancel: the app cancels a call being dialled by HangUp (the menu's
 // own, home.App.CancelDial).

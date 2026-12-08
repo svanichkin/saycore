@@ -1,30 +1,9 @@
 package chat
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
-
-func TestFormatBytesPicksTheUnit(t *testing.T) {
-	for n, want := range map[int64]string{
-		0:                       "0 B",
-		512:                     "512 B",
-		1536:                    "1.5 kB",
-		500 * 1024:              "500 kB",
-		3*1024*1024 + 400*1024:  "3.4 MB",
-		750 * 1024 * 1024:       "750 MB",
-		5 * 1024 * 1024 * 1024:  "5.0 GB",
-		42 * 1024 * 1024 * 1024: "42 GB",
-	} {
-		if got := FormatBytes(n); got != want {
-			t.Errorf("FormatBytes(%d) = %q, want %q", n, got, want)
-		}
-	}
-	if got := FormatByteRate(2.5 * 1024 * 1024); got != "2.5 MBps" {
-		t.Errorf("FormatByteRate = %q, want 2.5 MBps", got)
-	}
-}
 
 func TestTransferRateFollowsTheLastSeconds(t *testing.T) {
 	var r transferRate
@@ -69,26 +48,26 @@ func TestSentFileShowsProgressInItsChatEntry(t *testing.T) {
 		t.Fatal("first file refused")
 	}
 
-	SetTransferProgress("/tmp/report.pdf", 0, 10<<20)
-	SetTransferProgress("/tmp/report.pdf", 3<<20, 10<<20)
+	Sending(File{Name: "/tmp/report.pdf", State: FileSending, Total: 10 << 20})
+	Sending(File{Name: "/tmp/report.pdf", State: FileSending, Done: 3 << 20, Total: 10 << 20})
 	m := lastMessages()
-	if len(m) != 1 || !m[0].Local || !strings.HasPrefix(m[0].Text, "Sending report.pdf  3.0 MB / 10 MB  30%") {
+	if len(m) != 1 || !m[0].Local || m[0].File == nil || m[0].File.Name != "report.pdf" || m[0].File.State != FileSending || m[0].File.Done != 3<<20 {
 		t.Fatalf("entries %+v", m)
 	}
 	// A second file waits.
 	if SendFile("/tmp/other.bin") {
 		t.Fatal("a second file started while one is being sent")
 	}
-	SetTransferStatus("Waiting for report.pdf confirmation…")
-	FinishTransfer("Sent report.pdf (" + TransferSummary(10<<20, 4200*time.Millisecond) + ")")
+	Sending(File{Name: "report.pdf", State: FileConfirming})
+	FinishSending(File{Name: "report.pdf", State: FileSent, Total: 10 << 20})
 	m = lastMessages()
-	if m[0].Text != "Sent report.pdf (10 MB, 2.4 MBps, 4.2s)" || len(m) != 2 {
+	if m[0].File.State != FileSent || len(m) != 2 || m[1].File == nil || m[1].File.State != FileWaiting {
 		t.Fatalf("entries after the send: %+v", m)
 	}
 	if !SendFile("/tmp/other.bin") {
 		t.Fatal("next file refused after the first one finished")
 	}
-	FinishTransfer("done")
+	FinishSending(File{State: FileSent})
 }
 
 func TestReceivedFileShowsProgressInItsChatEntry(t *testing.T) {
@@ -98,16 +77,16 @@ func TestReceivedFileShowsProgressInItsChatEntry(t *testing.T) {
 	state.messages = nil
 	state.Unlock()
 
-	SetReceiveProgress("photo.jpg", 0, 4<<20)
+	Receiving("photo.jpg", 0, 4<<20)
 	Add("hello", false) // the chat goes on meanwhile
-	SetReceiveProgress("photo.jpg", 1<<20, 4<<20)
+	Receiving("photo.jpg", 1<<20, 4<<20)
 	m := lastMessages()
-	if len(m) != 2 || m[0].Local || !strings.HasPrefix(m[0].Text, "Receiving photo.jpg  1.0 MB / 4.0 MB  25%") {
+	if len(m) != 2 || m[0].Local || m[0].File == nil || m[0].File.State != FileReceiving || m[0].File.Done != 1<<20 {
 		t.Fatalf("entries %+v", m)
 	}
-	FinishReceive("Received photo.jpg (4.0 MB, 2.4 MBps, 1.7s), saved to Downloads")
+	FinishReceiving(File{Name: "photo.jpg", State: FileReceived, Total: 4 << 20})
 	m = lastMessages()
-	if len(m) != 2 || m[0].Text != "Received photo.jpg (4.0 MB, 2.4 MBps, 1.7s), saved to Downloads" {
+	if len(m) != 2 || m[0].File.State != FileReceived {
 		t.Fatalf("entries after the receive: %+v", m)
 	}
 }
@@ -118,22 +97,22 @@ func TestLiveEntryFollowsHistoryTrim(t *testing.T) {
 	state.Lock()
 	state.messages = nil
 	state.Unlock()
-	SetReceiveProgress("big.iso", 0, 1<<30)
+	Receiving("big.iso", 0, 1<<30)
 	for i := 0; i < historyLimit+20; i++ {
 		Add("x", true)
 	}
-	SetReceiveProgress("big.iso", 1<<29, 1<<30)
+	Receiving("big.iso", 1<<29, 1<<30)
 	m := lastMessages()
 	found := 0
 	for _, e := range m {
-		if strings.HasPrefix(e.Text, "Receiving big.iso") {
+		if e.File != nil && e.File.Name == "big.iso" {
 			found++
 		}
 	}
 	if found != 1 || len(m) > historyLimit {
 		t.Fatalf("%d progress entries in %d messages", found, len(m))
 	}
-	FinishReceive("done")
+	FinishReceiving(File{State: FileReceived})
 }
 
 // Nothing of a conversation is kept: a call's chat is gone as the call
