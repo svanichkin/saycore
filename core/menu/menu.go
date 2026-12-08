@@ -35,6 +35,7 @@ type Item struct {
 	// Camera: while the column it opens is open (and those opened from
 	// it), our camera's picture stands over the middle column.
 	Camera bool
+	Whole  bool   // with Camera: the camera's whole frame (a picture is taken from it)
 	Enter  func() // done as the column is opened by the user
 	// Hover is done when the cursor comes onto the item (keys, a click, the
 	// menu built again), Unhover when it leaves; both outside the menu's
@@ -94,6 +95,9 @@ type Field struct {
 	Placeholder string
 	Set         func(v string) // Enter: the value typed
 	Suffix      string         // after the value when it is not being edited (a tick)
+	// Max: the value is a number from 0 to Max, moved on a slider, Step at a
+	// time, each set at once; its name is the Placeholder (0: typed).
+	Max, Step int
 	// Submit: Enter does this with what was typed (instead of going on to
 	// the next line), and the field is empty again; leaving it keeps nothing.
 	Submit func(v string)

@@ -31,7 +31,7 @@ func (a *App) photoMenu(uid string) []menu.Item {
 			a.newBrowse()
 			menu.Get().Descend(pathKeys(picturesDir()))
 		}},
-		{Key: "camera", Text: lang.T(lang.HomePhotoCamera), Camera: true, Open: func() []menu.Item { return a.shotMenu(uid) },
+		{Key: "camera", Text: lang.T(lang.HomePhotoCamera), Camera: true, Whole: true, Open: func() []menu.Item { return a.shotMenu(uid) },
 			Enter: func() { selfview.SetPlain(true) }, Leave: func() { selfview.SetPlain(false) }},
 	}
 	if p.PhotoTag() != "" {

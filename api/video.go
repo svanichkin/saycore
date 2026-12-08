@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/svanichkin/saycore/codec"
@@ -44,6 +45,28 @@ const (
 	VideoWidth  = videoCols * 4
 	VideoHeight = videoRows * 8
 )
+
+// viewShape is the shape SetViewShape gave, as cells within videoCols x
+// videoRows (0: none given).
+var viewShape atomic.Pointer[[2]int]
+
+// SetViewShape is the shape (width to height) the app's own screen shows the
+// peer's video in: the peer sends no more than that (none given, or 0: the
+// camera's). In a call it is told at once.
+func SetViewShape(width, height int) {
+	cols, rows := videoCols, videoRows
+	if width > 0 && height > 0 {
+		if width*VideoHeight > height*VideoWidth { // wider than the camera's: lower
+			rows = max(1, VideoWidth*height/width/8)
+		} else {
+			cols = max(1, VideoHeight*width/height/4)
+		}
+	}
+	now := [2]int{cols, rows}
+	if was := viewShape.Swap(&now); was == nil && (cols != videoCols || rows != videoRows) || was != nil && *was != now {
+		ViewChanged(cols, rows)
+	}
+}
 
 // SetCameraFile makes a video file the camera, in a loop (a .y4m or
 // .frames, as say's -camera FILE; "": the camera again): an app's
@@ -256,10 +279,15 @@ func Noise(w, h int) []byte {
 // (SetVideo); a call rings through CallKit (Listen's Events), not here.
 type phone struct{}
 
-func (phone) Pixels() bool                    { return true }
-func (phone) Mono() bool                      { return false }
-func (phone) SelfSlot() (int, int, bool)      { return 0, 0, false }
-func (phone) View() (int, int, bool)          { return videoCols, videoRows, true }
+func (phone) Pixels() bool               { return true }
+func (phone) Mono() bool                 { return false }
+func (phone) SelfSlot() (int, int, bool) { return 0, 0, false }
+func (phone) View() (int, int, bool) {
+	if s := viewShape.Load(); s != nil {
+		return s[0], s[1], true
+	}
+	return videoCols, videoRows, true
+}
 func (phone) SetLocal(*codec.TextFrame) bool  { return false }
 func (phone) SetRemote(*codec.TextFrame) bool { return false }
 func (phone) ClearFrames()                    {}

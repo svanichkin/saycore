@@ -75,6 +75,7 @@ type Item struct {
 	Leaf    bool    `json:"leaf,omitempty"`   // opened: only entered (MenuEnter), nothing to show
 	Does    bool    `json:"does,omitempty"`   // MenuDo does something
 	Camera  bool    `json:"camera,omitempty"` // its column shows our camera (ghost mode's look)
+	Whole   bool    `json:"whole,omitempty"`  // and its whole frame (a picture is taken from it)
 	Hovers  bool    `json:"hovers,omitempty"` // MenuHover: heard as it is chosen (a voice)
 	Flash   string  `json:"flash,omitempty"`  // shown for a moment after MenuDo
 	Sound   string  `json:"sound,omitempty"`  // what is done, for the sound the app plays: on, off, tick, set, copied, add, delete
@@ -114,6 +115,10 @@ type Field struct {
 	// Choose: the value is a file's path of a kind ("image": a picture),
 	// chosen by the app's own chooser as the item is entered (MenuSet).
 	Choose string `json:"choose,omitempty"`
+	// Max: the value is a number from 0 to Max, a slider's (Step at a time,
+	// MenuSet with each as it moves), the Placeholder its name; 0: typed.
+	Max  int `json:"max,omitempty"`
+	Step int `json:"step,omitempty"`
 }
 
 var (
@@ -204,7 +209,7 @@ func openMenu() (*home.App, error) {
 
 var prefsRefresh sync.Once
 
-var menuHooks home.Hooks // the app's own in the settings (SetLook)
+var menuHooks home.Hooks // the app's own in the settings (SetLook, SetSettings)
 
 // SetLook offers in the settings («Интерфейс») the choice of the app's
 // look: Say's own (classic) or the system's. look says which is on
@@ -212,7 +217,7 @@ var menuHooks home.Hooks // the app's own in the settings (SetLook)
 func SetLook(look func() (classic, shown bool), set func(classic bool)) {
 	menuMu.Lock()
 	defer menuMu.Unlock()
-	menuHooks = home.Hooks{Look: look, SetLook: set}
+	menuHooks.Look, menuHooks.SetLook = look, set
 	if menuApp != nil {
 		menuApp.SetHooks(menuHooks)
 	}
@@ -562,11 +567,11 @@ func find(col []menu.Item, key string) (menu.Item, bool) {
 func itemOf(it menu.Item) Item {
 	out := Item{Key: it.ID(), Text: it.Text, Start: it.Start, Bottom: it.Bottom, Tick: it.Tick,
 		Online: it.Online, Offline: it.Offline, Asking: it.Asking, Here: it.Here, State: it.State, Act: it.Act, Opens: it.Open != nil, Leaf: it.Leaf,
-		Does: it.Do != nil, Camera: it.Camera, Hovers: it.Hover != nil, Flash: it.Flash,
+		Does: it.Do != nil, Camera: it.Camera, Whole: it.Whole, Hovers: it.Hover != nil, Flash: it.Flash,
 		Danger: it.Danger, Confirm: it.Confirm, Off: it.Off, Back: it.Back, Close: it.Close, CloseTo: it.CloseTo,
 		Need: it.Need, Filled: it.Filled, Apart: it.Apart, Icon: it.Icon, Short: it.Short, Picture: it.Picture, Share: it.Share != nil}
 	if f := it.Field; f != nil {
-		out.Field = &Field{Value: f.Value, Placeholder: f.Placeholder, Suffix: f.Suffix, Submit: f.Submit != nil, Need: f.Need, Live: f.Live, Choose: f.Choose}
+		out.Field = &Field{Value: f.Value, Placeholder: f.Placeholder, Suffix: f.Suffix, Submit: f.Submit != nil, Need: f.Need, Live: f.Live, Choose: f.Choose, Max: f.Max, Step: f.Step}
 	}
 	if a := it.Avatar; a != nil {
 		out.Avatar = &Avatar{UID: a.UID, Tag: a.Tag, Initials: a.Initials}

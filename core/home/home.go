@@ -92,10 +92,12 @@ func (a *App) newDraft(form string) func() {
 
 // Hooks are what a screen adds to the menu: Look, the choice of its look
 // in the settings («Интерфейс»: Say's own, classic, or the system's),
-// which is on (shown false: none offered now); SetLook, the one chosen.
+// which is on (shown false: none offered now); SetLook, the one chosen;
+// Settings, the screen's own items in the settings, after it.
 type Hooks struct {
-	Look    func() (classic, shown bool)
-	SetLook func(classic bool)
+	Look     func() (classic, shown bool)
+	SetLook  func(classic bool)
+	Settings func() []menu.Item
 }
 
 // SetHooks gives the menu the screen's hooks.
@@ -736,7 +738,7 @@ func (a *App) savePerson() {
 // ---- settings ----
 
 // settingsMenu: the contacts' settings, this device, the network, ghost
-// mode, the menu's sounds, the screen's look (Hooks.Look).
+// mode, the menu's sounds, the screen's look (Hooks.Look) and its own (Hooks.Settings).
 func (a *App) settingsMenu() []menu.Item {
 	items := []menu.Item{
 		{Key: "contacts", Text: lang.T(lang.HomeContacts), Open: a.contactsSettingsMenu},
@@ -747,6 +749,12 @@ func (a *App) settingsMenu() []menu.Item {
 	}
 	if it, ok := a.lookItem(); ok {
 		items = append(items, it)
+	}
+	a.mu.Lock()
+	own := a.hooks.Settings
+	a.mu.Unlock()
+	if own != nil {
+		items = append(items, own()...)
 	}
 	items = append(items, a.diagItem()) // last: how Say is connected
 	return append(items, menu.BackItem(), menu.CloseItem())
