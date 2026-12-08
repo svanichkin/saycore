@@ -550,8 +550,9 @@ func (a *App) personMenu(uid string) []menu.Item {
 // deviceMenu: the person's device i: its label (a field), its address (a
 // field; this device's is shown, not edited: it is this Say's own), then,
 // set apart, a call to it or one in ghost mode (to one not there: grey,
-// Enter blinks; this device: none); − under the line takes it off the card
-// (pressed twice), as erasing its address does, back to the person.
+// Enter blinks; this device: none); under the line its address copied, and −
+// takes it off the card (pressed twice), as erasing its address does, back to
+// the person.
 func (a *App) deviceMenu(uid string, i int) []menu.Item {
 	sn := a.store.Snapshot()
 	p := sn.ByUID(uid)
@@ -606,7 +607,8 @@ func (a *App) deviceMenu(uid string, i int) []menu.Item {
 		off := a.deviceOffline(d.Host) // one not there: not called, its label chosen as it opens
 		ways := wayItems(a.lastWay(d.Host), ghost.For(d.Host), !off, off, func(w Way) { a.Call(d, w) }, func(on bool) { ghost.SetFor(d.Host, on) })
 		ways[0].Apart = true
-		items = append(append(items, ways...), deleteItem(remove))
+		items = append(items, ways...)
+		items = append(items, menu.Item{Key: "copy", Act: menu.ActCopy, Bottom: true, Flash: lang.T(lang.HomeCopied), Do: func() { menu.Copy(d.Shown()) }}, deleteItem(remove))
 	}
 	return append(items, menu.BackItem(), menu.CloseItem())
 }

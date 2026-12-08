@@ -232,8 +232,14 @@ func TestPersonAndDeviceMenus(t *testing.T) {
 	eventually(t, "the call over", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.calling == nil })
 	m[1].Field.Set("Robert")
 	phone := m[9].Open()
-	if got := keysOf(phone); got != "label addr plain video ghost del < x" || phone[1].Field.Value != "[201::2]:7001" || !phone[2].Apart {
+	if got := keysOf(phone); got != "label addr plain video ghost copy del < x" || phone[1].Field.Value != "[201::2]:7001" || !phone[2].Apart {
 		t.Fatalf("the phone: %s, its address %q", got, phone[1].Field.Value)
+	}
+	var copied copier
+	menu.SetClipboard(&copied)
+	defer menu.SetClipboard(nil)
+	if phone[5].Do(); copied != "[201::2]:7001" || phone[5].Act != menu.ActCopy || !phone[5].Bottom || phone[5].Flash == "" {
+		t.Fatalf("its address copied: %q, %+v", copied, phone[5])
 	}
 	phone[0].Field.Set("mobile")
 	p := a.store.Snapshot().ByUID("BOB")
@@ -244,7 +250,7 @@ func TestPersonAndDeviceMenus(t *testing.T) {
 	if p := a.store.Snapshot().ByUID("BOB"); len(p.Devices) != 1 || p.Devices[0].Label != "mobile" {
 		t.Fatalf("after erasing: %+v", p.Devices)
 	}
-	a.deviceMenu("BOB", 0)[5].Do() // −: the last device off the card
+	a.deviceMenu("BOB", 0)[6].Do() // −: the last device off the card
 	if p := a.store.Snapshot().ByUID("BOB"); len(p.Devices) != 0 {
 		t.Fatalf("after −: %+v", p.Devices)
 	}
@@ -425,3 +431,9 @@ func TestCallInGhostMode(t *testing.T) {
 		}
 	}
 }
+
+// copier is a clipboard: the text copied last.
+type copier string
+
+func (c *copier) Copy(text string)     { *c = copier(text) }
+func (c *copier) CopyFile(path string) {}

@@ -26,7 +26,7 @@ type Item struct {
 	Here    bool // this device itself (not called)
 	// State: the item is a switch, On or Off ("": not one).
 	State string
-	// Act: what an item without words does (ActAdd, ActDelete, ActShare),
+	// Act: what an item without words does (ActAdd, ActDelete, ActShare, ActCopy),
 	// or one with them that keeps what was made (ActSave): the app has its own sign
 	// for each ("": none of them).
 	Act string
@@ -142,6 +142,7 @@ const (
 	ActAdd    = "add"    // makes a new one (a person, a device, a voice)
 	ActDelete = "delete" // deletes: Danger, its Confirm after a first press
 	ActShare  = "share"  // gives our card away (Item.Share; its Do copies the file)
+	ActCopy   = "copy"   // copies what its column is about (a device's address)
 	ActSave   = "save"   // keeps what was made (a picture taken)
 )
 

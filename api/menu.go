@@ -53,6 +53,7 @@ const (
 	ActAdd    = menu.ActAdd    // makes a new one
 	ActDelete = menu.ActDelete // deletes (its Confirm after a first press)
 	ActShare  = menu.ActShare  // gives our card away (MenuShare, or copied)
+	ActCopy   = menu.ActCopy   // copies (a device's address)
 	ActSave   = menu.ActSave   // keeps what was made (its words are there)
 )
 
@@ -70,7 +71,7 @@ type Item struct {
 	Asking  bool    `json:"asking,omitempty"` // being asked whether it is there, not known yet
 	Here    bool    `json:"here,omitempty"`   // this device itself (not called)
 	State   string  `json:"state,omitempty"`  // a switch: "on" or "off"
-	Act     string  `json:"act,omitempty"`    // what one without words does: "add", "delete", "share"; or "save": the app's sign for it
+	Act     string  `json:"act,omitempty"`    // what one without words does: "add", "delete", "share", "copy"; or "save": the app's sign for it
 	Opens   bool    `json:"opens,omitempty"`  // Menu(its path) is its column
 	Leaf    bool    `json:"leaf,omitempty"`   // opened: only entered (MenuEnter), nothing to show
 	Does    bool    `json:"does,omitempty"`   // MenuDo does something
