@@ -217,6 +217,9 @@ func Demo(self string, online func(host string) bool) error {
 		return err
 	}
 	a.SetSelf(self)
+	mu.Lock()
+	demoSelf = self
+	mu.Unlock()
 	a.SetDial(func(context.Context, []contacts.Device) error { return nil })
 	a.AskPresence(func(host string, _ int) bool { return online(host) })
 	return nil

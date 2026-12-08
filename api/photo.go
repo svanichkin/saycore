@@ -8,10 +8,6 @@ import (
 	"github.com/svanichkin/saycore/core/menu"
 )
 
-// Golden is an avatar's width to its height (the golden ratio): a screen
-// draws it so.
-const Golden = 1.618
-
 // PhotoImage is the picture of an item's avatar, w x h pixels (nil: none,
 // its initials are shown): for a screen in Go.
 func PhotoImage(a *Avatar, w, h int) image.Image {

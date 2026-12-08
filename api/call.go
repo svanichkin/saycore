@@ -109,12 +109,12 @@ func ListenOn(ev Events, port int) error {
 			if a, err := app(); err == nil {
 				a.Noted(peerHost) // the person's device reached last
 			}
+			notePeer(peerHost)
 			if ev := currentEvents(); ev != nil {
 				ev.CallStarting(peerHost)
 			}
 		},
 		Started: func(peerHost string, done <-chan struct{}) {
-			notePeer(peerHost)
 			noteDial(nil)
 			if ev := currentEvents(); ev != nil {
 				ev.CallStarted(peerHost)

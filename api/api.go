@@ -71,7 +71,7 @@ func Address() string {
 	mu.Lock()
 	defer mu.Unlock()
 	if tr == nil {
-		return ""
+		return demoSelf
 	}
 	return tr.LocalAddr()
 }

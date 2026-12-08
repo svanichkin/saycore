@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/svanichkin/saycore/core/callstate"
 	"github.com/svanichkin/saycore/core/screen"
-	"github.com/svanichkin/saycore/look"
+	"github.com/svanichkin/saycore/snow"
 	"log"
 	"math"
 	"math/bits"
@@ -22,7 +22,7 @@ import (
 // bands of videoBandRows rows (-video-band), each band a stream of its own
 // (its own frames, references, recovery and acknowledgements): a lost
 // datagram breaks its band only, and only until the band recovers;
-// meanwhile the receiver shows the no-signal noise there (look.NoiseRows). The
+// meanwhile the receiver shows the no-signal noise there (snow.Rows). The
 // bands go while the rate's budget holds, the longest waiting first: short
 // of rate, the picture changes a part at a time instead of stopping.
 //
@@ -890,7 +890,7 @@ func (r *layerReceiver) picture() *codec.TextFrame {
 		}
 		switch {
 		case rx != nil && rx.broken:
-			look.NoiseRows(out, b[0], b[1])
+			snow.Rows(out, b[0], b[1])
 		case rx != nil && rx.tf != nil && rx.tf.Cols == cols && rx.tf.Rows == b[1]-b[0]:
 			o := b[0] * cols
 			copy(out.Glyphs[o:], rx.tf.Glyphs)
@@ -903,7 +903,7 @@ func (r *layerReceiver) picture() *codec.TextFrame {
 			copy(out.FgYCbCr[3*o:3*e], before.FgYCbCr[3*o:3*e])
 			copy(out.BgYCbCr[3*o:3*e], before.BgYCbCr[3*o:3*e])
 		default:
-			look.NoiseRows(out, b[0], b[1])
+			snow.Rows(out, b[0], b[1])
 		}
 	}
 	out.Pixels = r.pixels(cols, rows)
@@ -914,17 +914,17 @@ func (r *layerReceiver) picture() *codec.TextFrame {
 // pixels is the bands' pixels put together (smooth video in the window,
 // cols x rows cells), nil unless every band has its own: then the window
 // draws the cells. A band that hung (a frame of it lost on a bad path)
-// shows a TV's snow (look.StaticPixels), the window's no-signal noise, not
+// shows a TV's snow (snow.Pixels), the window's no-signal noise, not
 // the cells' glyphs.
 func (r *layerReceiver) pixels(cols, rows int) *codec.Pixels {
 	if len(r.hi) == 0 {
 		return nil
 	}
-	snow := videoSmooth && screen.Get().Pixels()
+	fill := videoSmooth && screen.Get().Pixels()
 	if len(r.hi) == 1 {
 		switch rx := r.hi[0]; {
-		case rx.broken && snow:
-			return look.StaticPixels(cols*4, rows*8, time.Now())
+		case rx.broken && fill:
+			return snow.Pixels(cols*4, rows*8, time.Now())
 		case rx.broken:
 			return nil
 		case rx.tf != nil:
@@ -951,8 +951,8 @@ func (r *layerReceiver) pixels(cols, rows int) *codec.Pixels {
 	h := 0
 	for i, rx := range r.hi {
 		switch {
-		case rx.broken && snow && i < len(ranges):
-			parts[i] = look.StaticPixels(w, (ranges[i][1]-ranges[i][0])*8*w/max(1, cols*4), time.Now())
+		case rx.broken && fill && i < len(ranges):
+			parts[i] = snow.Pixels(w, (ranges[i][1]-ranges[i][0])*8*w/max(1, cols*4), time.Now())
 		case rx.broken || rx.tf == nil || rx.tf.Pixels == nil || rx.tf.Pixels.W != w:
 			return nil
 		default:

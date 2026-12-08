@@ -11,9 +11,9 @@ import (
 	"github.com/svanichkin/saycore/core/screen"
 	"github.com/svanichkin/saycore/core/selfview"
 	"github.com/svanichkin/saycore/device"
-	"github.com/svanichkin/saycore/look"
 	"github.com/svanichkin/saycore/mediactrl"
 	"github.com/svanichkin/saycore/network/udp"
+	"github.com/svanichkin/saycore/snow"
 )
 
 // Video is where the call's pictures go (the app's view): each frame as
@@ -237,13 +237,13 @@ func rgba(p *codec.Pixels) []byte {
 
 // NoisePixels is a w x h picture of the no-signal snow now, as pixels (a
 // screen in Go draws it, its effects tone it).
-func NoisePixels(w, h int) *codec.Pixels { return look.StaticPixels(w, h, time.Now()) }
+func NoisePixels(w, h int) *codec.Pixels { return snow.Pixels(w, h, time.Now()) }
 
-// Noise is a w x h picture of the no-signal snow now (look.StaticPixels:
+// Noise is a w x h picture of the no-signal snow now (snow.Pixels:
 // the window's own), as RGBA: what a view shows under a person's portrait
 // while there is no video (a voice call, a camera off).
 func Noise(w, h int) []byte {
-	p := look.StaticPixels(w, h, time.Now())
+	p := snow.Pixels(w, h, time.Now())
 	if p == nil {
 		return nil
 	}

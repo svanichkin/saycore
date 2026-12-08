@@ -15,8 +15,8 @@ import (
 	"github.com/svanichkin/saycore/codec"
 	"github.com/svanichkin/saycore/device"
 	"github.com/svanichkin/saycore/ghost"
-	"github.com/svanichkin/saycore/look"
 	"github.com/svanichkin/saycore/network/tcp"
+	"github.com/svanichkin/saycore/snow"
 )
 
 // watcher is one who watches: told nothing more once gone.
@@ -207,7 +207,7 @@ func camera() bool {
 		log.Printf("[ghost] the settings' camera off")
 	}()
 	eyes := ghost.NewEyes()
-	eyes.Noise = func(w, h int) []byte { return look.StaticPixels(w, h, time.Now()).Y }
+	eyes.Noise = func(w, h int) []byte { return snow.Pixels(w, h, time.Now()).Y }
 	start := time.Now()
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
@@ -231,7 +231,7 @@ func camera() bool {
 				tell(shown(codec.Frame{Data: f.Data, Width: f.Width, Height: f.Height}))
 				continue
 			}
-			eyes.Accent, _ = look.Accents()
+			eyes.Accent = ghost.Accent()
 			eyes.CoverAs, eyes.FillAs = ghost.Tried()
 			data, _ := eyes.Frame(f.Data, f.Width, f.Height, time.Since(start))
 			if data == nil {

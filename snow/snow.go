@@ -1,4 +1,7 @@
-package look
+// Package snow is a TV's snow: what the core shows where a piece of the
+// peer's video is lost, and covers the eyes with in ghost mode; a screen
+// may show it where there is no video (api.Noise, api.NoisePixels).
+package snow
 
 import (
 	"math"
@@ -12,13 +15,13 @@ import (
 
 var noiseRandSeed uint64
 
-// StaticPixels is a w x h picture of a TV's snow (the window's no-signal
+// Pixels is a w x h picture of a TV's snow (the window's no-signal
 // noise, and a picture lost on a bad path): each grain a pixel, smeared a
 // little along its row as an analog picture's; each row a little brighter
 // or darker than the next, now and then one much brighter; a darker band
 // rolling down slowly (the hum). Grey: the window's effects tone it as any
 // picture.
-func StaticPixels(w, h int, now time.Time) *codec.Pixels {
+func Pixels(w, h int, now time.Time) *codec.Pixels {
 	if w <= 0 || h <= 0 {
 		return nil
 	}
@@ -55,10 +58,10 @@ func StaticPixels(w, h int, now time.Time) *codec.Pixels {
 	return &codec.Pixels{W: w, H: h, Y: y, Cb: chroma[:w*h], Cr: chroma[w*h:]}
 }
 
-// NoiseRows fills rows r0 to r1 of f with the no-signal noise: a band of the
+// Rows fills rows r0 to r1 of f with the no-signal noise: a band of the
 // picture that hung (network/udp's video bands).
-func NoiseRows(f *codec.TextFrame, r0, r1 int) {
-	n := NoiseTextFrame(f.Cols, r1-r0)
+func Rows(f *codec.TextFrame, r0, r1 int) {
+	n := Cells(f.Cols, r1-r0)
 	if n == nil || r1 > f.Rows {
 		return
 	}
@@ -68,13 +71,13 @@ func NoiseRows(f *codec.TextFrame, r0, r1 int) {
 	copy(f.BgYCbCr[3*o:], n.BgYCbCr)
 }
 
-// NoiseTextFrame is the no-signal noise in the terminal's cells: the window's
-// snow (StaticPixels) at the cells' pixels, so that both show the same.
-func NoiseTextFrame(cols, rows int) *codec.TextFrame {
+// Cells is the no-signal noise in the terminal's cells: the window's
+// snow (Pixels) at the cells' pixels, so that both show the same.
+func Cells(cols, rows int) *codec.TextFrame {
 	if cols <= 0 || rows <= 0 {
 		return nil
 	}
-	return noiseCellsOf(StaticPixels(cols*4, rows*8, time.Now()), cols, rows)
+	return noiseCellsOf(Pixels(cols*4, rows*8, time.Now()), cols, rows)
 }
 
 var noiseCells struct {

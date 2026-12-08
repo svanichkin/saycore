@@ -22,6 +22,12 @@ func DemoCall(on bool) {
 	chat.SetActions(nil, nil)
 }
 
+// demoSelf is Address with no node up (Demo's); under mu.
+var demoSelf string
+
+// DemoPeer makes the call one with host.
+func DemoPeer(host string) { notePeer(host) }
+
 // DemoRates makes the call's figures: sound and video sent and received
 // (kB a second) and the time there and back to the peer.
 func DemoRates(txAudio, txVideo, rxAudio, rxVideo float64, rtt time.Duration) {

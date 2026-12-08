@@ -9,7 +9,7 @@ import (
 	"github.com/svanichkin/saycore/core/chat"
 	"github.com/svanichkin/saycore/core/screen"
 	"github.com/svanichkin/saycore/lang"
-	"github.com/svanichkin/saycore/look"
+	"github.com/svanichkin/saycore/snow"
 	"log"
 	"net"
 	"sort"
@@ -712,10 +712,10 @@ func startVideoSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 				} else {
 					if eyes == nil {
 						eyes = ghost.NewEyes()
-						eyes.Noise = func(w, h int) []byte { return look.StaticPixels(w, h, time.Now()).Y }
+						eyes.Noise = func(w, h int) []byte { return snow.Pixels(w, h, time.Now()).Y }
 					}
 					var shown bool
-					eyes.Accent, _ = look.Accents()
+					eyes.Accent = ghost.Accent()
 					start := time.Now()
 					frame.Data, shown = eyes.Frame(frame.Data, frame.Width, frame.Height, time.Since(sendStart))
 					tEyes += time.Since(start)

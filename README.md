@@ -26,8 +26,8 @@ Anything else can be too.
   online.
 - **The menu as a model**: items, their marks and what they do, in 40
   languages; a screen only draws it.
-- **What a screen needs to draw a call**: the captions, the ping, the
-  colours, the frames' seeds, the pictures of both sides.
+- **What a screen needs to draw a call**: the figures under the views, the
+  ping, the pictures of both sides. How it looks is the app's.
 
 ## Packages
 
@@ -39,7 +39,7 @@ Anything else can be too.
 | `codec` | The video frames: cells and pixels. |
 | `device` | Camera, microphone, speaker. |
 | `contacts` | The address book. |
-| `face`, `ghost`, `look` | Faces for ghost mode, ghost voices, colours. |
+| `face`, `ghost`, `snow` | Faces for ghost mode, ghost voices and covers, the snow where video is lost. |
 | `lang` | Every text, in 40 languages (`lang/texts`). |
 | `mediactrl`, `conf`, `logs`, `dbg` | Media switches, the configuration's lock, logs. |
 | `third_party/malgo` | A copy of [malgo](https://github.com/gen2brain/malgo) with a C-only audio callback and Windows' communications streams (see its README). |

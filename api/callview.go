@@ -11,6 +11,7 @@ import (
 	"github.com/svanichkin/saycore/core/callstate"
 	"github.com/svanichkin/saycore/core/caption"
 	"github.com/svanichkin/saycore/core/menu"
+	"github.com/svanichkin/saycore/core/screen"
 )
 
 // A call's views: their menus (core/callmenu): a tap on our view opens ours (the
@@ -160,7 +161,15 @@ func notePeer(host string) {
 	talk.Lock()
 	talk.host = host
 	talk.Unlock()
-	SetAddresses(Address(), host) // the frames' colours and seeds by the two addresses, as Say's window's
+	screen.Get().Redraw() // what is drawn of the peer is another's
+}
+
+// PeerHost is the address of who the call is with (being dialled, ringing,
+// talking, or the last there was; "" before any).
+func PeerHost() string {
+	talk.Lock()
+	defer talk.Unlock()
+	return talk.host
 }
 
 // noteDial: the call being dialled is at e (nil: dialled no more).
@@ -177,9 +186,7 @@ func noteDial(e *core.DialEvent) {
 
 // CallPeer is who the call is with (JSON: a Peer; "" before any call).
 func CallPeer() (string, error) {
-	talk.Lock()
-	host := talk.host
-	talk.Unlock()
+	host := PeerHost()
 	if host == "" {
 		return "", nil
 	}
