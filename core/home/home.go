@@ -47,7 +47,11 @@ type App struct {
 	// about (once each); phonesAt when it was asked without an answer.
 	phones      map[string]bool
 	phonesKnown map[string]bool
-	phonesAt    time.Time
+	// phonesTried: the relay was asked about them, whether it answered or
+	// not; phonesAsking: it is being asked now.
+	phonesTried  map[string]bool
+	phonesAsking bool
+	phonesAt     time.Time
 	// relayDial dials the relay over Yggdrasil (nil: the node not up yet).
 	relayDial relay.DialFunc
 	diag      diagState // the settings' Diagnostics
@@ -347,12 +351,12 @@ func (a *App) CallAddress(s string, w Way, inGhost bool) error {
 // contactsMenu: our card first, set apart from the people, add one.
 func (a *App) contactsMenu() []menu.Item {
 	sn := a.store.Snapshot()
-	online, offline := a.personOnline(sn.Me, sn.Self), a.personOffline(sn.Me, sn.Self)
-	// Our card: green or red by our other devices; this device alone on it, its grey ●.
-	items := []menu.Item{{Key: "me", Text: myName(sn), Online: online, Offline: offline, Here: sn.Me != nil && !online && !offline, Open: a.myMenu, Avatar: avatar(sn.Me)}}
+	online, offline, asking := a.personOnline(sn.Me, sn.Self), a.personOffline(sn.Me, sn.Self), a.personAsking(sn.Me, sn.Self)
+	// Our card: as our other devices are; this device alone on it, its grey ●.
+	items := []menu.Item{{Key: "me", Text: myName(sn), Online: online, Offline: offline, Asking: asking, Here: sn.Me != nil && !online && !offline && !asking, Open: a.myMenu, Avatar: avatar(sn.Me)}}
 	for i, p := range sortedPeople(sn, sn.People) {
 		p := p
-		it := menu.Item{Key: "p:" + p.UID + p.Name(), Text: p.Display(sn.Display), Online: a.personOnline(p, sn.Self), Offline: a.personOffline(p, sn.Self), Open: func() []menu.Item { return a.personMenu(p.UID) }, Avatar: avatar(p)}
+		it := menu.Item{Key: "p:" + p.UID + p.Name(), Text: p.Display(sn.Display), Online: a.personOnline(p, sn.Self), Offline: a.personOffline(p, sn.Self), Asking: a.personAsking(p, sn.Self), Open: func() []menu.Item { return a.personMenu(p.UID) }, Avatar: avatar(p)}
 		it.Start = p.UID != "" && p.UID == sn.Last
 		it.Apart = i == 0 // our card above, set apart
 		items = append(items, it)
@@ -449,7 +453,8 @@ func (a *App) myMenu() []menu.Item {
 // once or one in ghost mode (our own card: to our other devices), then,
 // set apart, their
 // devices by their labels
-// (a green ● answering, a red one not, a grey one this device), each
+// (a green ● answering, a red one not, a grey one being asked or this
+// device), each
 // opening to its own column (deviceMenu); − under the line takes the
 // person out of Say (our own card too).
 func (a *App) personMenu(uid string) []menu.Item {
@@ -494,8 +499,9 @@ func (a *App) personMenu(uid string) []menu.Item {
 		i := i
 		it := menu.Item{Key: "dev:" + strconv.Itoa(i), Text: labelText(d), Apart: i == 0, Online: a.deviceOnline(d.Host),
 			Open:    func() []menu.Item { return a.deviceMenu(uid, i) },
-			Offline: d.Host != sn.Self && !a.deviceOnline(d.Host), // a red ● until it answers
-			Here:    d.Host == sn.Self}                            // this device: a grey ●
+			Offline: d.Host != sn.Self && a.deviceOffline(d.Host),
+			Here:    d.Host == sn.Self} // this device: a grey ●
+		it.Asking = !it.Online && !it.Offline && !it.Here // a grey ● until it is known
 		it.Start = d.Host == sn.LastHost[uid]
 		items = append(items, it)
 	}

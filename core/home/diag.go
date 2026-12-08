@@ -102,7 +102,7 @@ func (a *App) diagMenu() []menu.Item {
 	net, rel, push := a.diag.net, a.diag.relay, a.diag.push
 	a.diag.mu.Unlock()
 	line := func(key string, text lang.Key, v int) menu.Item { // a dot: green yes, red no, grey being asked
-		return menu.Item{Key: key, Text: lang.T(text), Online: v > 0, Offline: v < 0, Here: v == 0}
+		return menu.Item{Key: key, Text: lang.T(text), Online: v > 0, Offline: v < 0, Asking: v == 0}
 	}
 	items := []menu.Item{line("net", lang.HomeDiagNet, net), line("relay", lang.HomeDiagRelay, rel)}
 	if push != 0 {

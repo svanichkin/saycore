@@ -294,7 +294,7 @@ func TestMyCardFirst(t *testing.T) {
 	}
 }
 
-// A device asked and not answering is grey (Off) and not called, and so is
+// A device asked and not answering is red, its calls Off, and not called, and so is
 // this device (shown); one not asked yet, or answering, is called.
 func TestOfflineDeviceNotCalled(t *testing.T) {
 	dir := t.TempDir()
@@ -306,8 +306,8 @@ func TestOfflineDeviceNotCalled(t *testing.T) {
 	// Its devices from the eighth item on; a device's calls are its third
 	// to fifth (this device's column has none).
 	callOff := func(i int) bool { c := a.deviceMenu("BOB", i); return c[2].Off || c[3].Off || c[4].Off }
-	if m := a.personMenu("BOB"); len(m) != 15 || m[5].Key != "plain" || !m[8].Offline || m[10].Offline || !m[10].Here || callOff(0) || callOff(1) || keysOf(a.deviceMenu("BOB", 2)) != "label addr < x" {
-		t.Fatalf("before anyone was asked: called, red; this device shown, not called, a grey dot: %s", keysOf(a.personMenu("BOB")))
+	if m := a.personMenu("BOB"); len(m) != 15 || m[5].Key != "plain" || m[8].Offline || !m[8].Asking || m[10].Asking || m[10].Offline || !m[10].Here || callOff(0) || callOff(1) || keysOf(a.deviceMenu("BOB", 2)) != "label addr < x" {
+		t.Fatalf("before anyone was asked: called, grey; this device shown, not called, a grey dot: %s", keysOf(a.personMenu("BOB")))
 	}
 	a.AskPresence(func(host string, _ int) bool { return host == "201::2" })
 	m := a.personMenu("BOB")

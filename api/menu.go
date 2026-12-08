@@ -67,6 +67,7 @@ type Item struct {
 	Tick    bool    `json:"tick,omitempty"`
 	Online  bool    `json:"online,omitempty"`
 	Offline bool    `json:"offline,omitempty"`
+	Asking  bool    `json:"asking,omitempty"` // being asked whether it is there, not known yet
 	Here    bool    `json:"here,omitempty"`   // this device itself (not called)
 	State   string  `json:"state,omitempty"`  // a switch: "on" or "off"
 	Act     string  `json:"act,omitempty"`    // what one without words does: "add", "delete", "share"; or "save": the app's sign for it
@@ -165,8 +166,8 @@ func menuOnline() {
 		if t.WaitReady(ctx, onlineWait) != nil && ctx.Err() != nil {
 			return
 		}
-		a.WatchPresence(ctx, func(host string, port int) bool {
-			return tcp.Probe(host, port, t.DialTCP, home.PresenceTimeout)
+		a.WatchPresence(ctx, func(host string, port int, wait time.Duration) bool {
+			return tcp.Probe(host, port, t.DialTCP, wait)
 		})
 	}()
 	menu.Refresh() // the screens shown before the menu was made build it now
@@ -560,7 +561,7 @@ func find(col []menu.Item, key string) (menu.Item, bool) {
 
 func itemOf(it menu.Item) Item {
 	out := Item{Key: it.ID(), Text: it.Text, Start: it.Start, Bottom: it.Bottom, Tick: it.Tick,
-		Online: it.Online, Offline: it.Offline, Here: it.Here, State: it.State, Act: it.Act, Opens: it.Open != nil, Leaf: it.Leaf,
+		Online: it.Online, Offline: it.Offline, Asking: it.Asking, Here: it.Here, State: it.State, Act: it.Act, Opens: it.Open != nil, Leaf: it.Leaf,
 		Does: it.Do != nil, Camera: it.Camera, Hovers: it.Hover != nil, Flash: it.Flash,
 		Danger: it.Danger, Confirm: it.Confirm, Off: it.Off, Back: it.Back, Close: it.Close, CloseTo: it.CloseTo,
 		Need: it.Need, Filled: it.Filled, Apart: it.Apart, Icon: it.Icon, Short: it.Short, Picture: it.Picture, Share: it.Share != nil}

@@ -18,20 +18,24 @@ import (
 // Who is online: every device in the contacts (but this one) is asked
 // whether Say runs there (tcp.Probe: PING, no call) now and then,
 // while no call is on; the people with one that answers have a green dot
-// in the list, and so have their devices to call. A mesh peer cannot tell
-// us it came up, so asking is the only way to know. Phones asleep do not
-// answer: the relay, asked once about each device, tells which it wakes,
-// and those are green for good (a call wakes them first).
+// in the list, and so have their devices to call; each as soon as it
+// answers. A mesh peer cannot tell us it came up, so asking is the only way
+// to know. Phones asleep do not answer: the relay, asked once about each
+// device, tells which it wakes, and those are green for good (a call wakes
+// them first). Red is only one asked that did not answer and is no such
+// phone; until that is known it is grey, and may be called.
 
 const (
 	presenceEvery   = 30 * time.Second // between two rounds
 	PresenceTimeout = 5 * time.Second  // a device that has not answered by then is not there
-	presenceAtOnce  = 8                // devices asked at the same time
+	presenceAtOnce  = 32               // devices asked at the same time (one not there is a few packets, and holds its place until the timeout)
 	// For presenceStartup after Say starts, the rounds come every
 	// presenceStartEvery: the mesh is still finding its routes, and a device
-	// not reached at once turns green seconds later, not 30.
-	presenceStartup    = time.Minute
-	presenceStartEvery = 5 * time.Second
+	// not reached at once turns green seconds later, not 30. Each is given
+	// longer to answer then: a first connection takes some 5 s, at times 10.
+	presenceStartup      = time.Minute
+	presenceStartEvery   = 5 * time.Second
+	presenceStartTimeout = 10 * time.Second
 	// The relay is asked once about each device (whether it is a phone it
 	// wakes); after no answer, again phonesRetry later (it lets an address
 	// ask once in 10 s, and the ask costs work; at Say's start the mesh may
@@ -42,9 +46,9 @@ const (
 	wakeAsk = 8 * time.Second
 )
 
-// watchPresence asks round after round until ctx ends (probe: whether Say
-// answers at host:port).
-func (a *App) WatchPresence(ctx context.Context, probe func(host string, port int) bool) {
+// WatchPresence asks round after round until ctx ends (probe: whether Say
+// answers at host:port within wait).
+func (a *App) WatchPresence(ctx context.Context, probe func(host string, port int, wait time.Duration) bool) {
 	t := time.NewTimer(0) // at once: as soon as the node is up
 	defer t.Stop()
 	started := time.Now()
@@ -62,7 +66,11 @@ func (a *App) WatchPresence(ctx context.Context, probe func(host string, port in
 			}
 		}
 		if !tcp.InCall() {
-			a.AskPresence(probe)
+			wait := PresenceTimeout
+			if time.Since(started) < presenceStartup {
+				wait = presenceStartTimeout
+			}
+			a.AskPresence(func(host string, port int) bool { return probe(host, port, wait) })
 		}
 		if time.Since(started) < presenceStartup {
 			t.Reset(presenceStartEvery) // the mesh finds its routes: ask again soon
@@ -81,8 +89,9 @@ func (a *App) askPresenceSoon() {
 	}
 }
 
-// askPresence asks every device once and keeps who answered; the menu is
-// drawn again when that changed.
+// AskPresence asks every device once, and keeps and shows each one's answer
+// as it comes, not waiting for the others; it returns when all have been
+// asked (the relay goes on alongside).
 func (a *App) AskPresence(probe func(host string, port int) bool) {
 	sn := a.store.Snapshot()
 	seen := map[string]bool{}
@@ -99,9 +108,16 @@ func (a *App) AskPresence(probe func(host string, port int) bool) {
 			devs = append(devs, d)
 		}
 	}
-	online := map[string]bool{}
-	phones := a.askPhones(sn.Self, devs)
-	var mu sync.Mutex
+	a.mu.Lock()
+	for _, m := range []map[string]bool{a.online, a.asked} { // devices no longer in the book
+		for h := range m {
+			if !seen[h] {
+				delete(m, h)
+			}
+		}
+	}
+	a.mu.Unlock()
+	a.askPhones(sn.Self, devs)
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, presenceAtOnce)
 	for _, d := range devs {
@@ -111,34 +127,35 @@ func (a *App) AskPresence(probe func(host string, port int) bool) {
 			slots <- struct{}{}
 			ok := probe(d.Host, d.Port)
 			<-slots
-			if ok {
-				mu.Lock()
-				online[d.Host] = true
-				mu.Unlock()
-			}
+			a.noteAnswer(d.Host, ok)
 		}(d)
 	}
 	wg.Wait()
-	ph := <-phones
-	changed := a.notePhones(ph)
+}
+
+// noteAnswer keeps whether the device answered; the menu is drawn again
+// when that is news.
+func (a *App) noteAnswer(host string, ok bool) {
 	a.mu.Lock()
-	changed = changed || len(online) != len(a.online)
-	for h := range online {
-		changed = changed || !a.online[h]
+	news := !a.asked[host] || a.online[host] != ok
+	if a.asked == nil {
+		a.asked = map[string]bool{}
 	}
-	a.online = online
-	a.asked = seen
+	if a.online == nil {
+		a.online = map[string]bool{}
+	}
+	a.asked[host], a.online[host] = true, ok
 	a.mu.Unlock()
-	if changed {
+	if news {
 		menu.Refresh()
 	}
 }
 
 // askPhones asks the relay, alongside the round, about the devices it was
-// not asked about yet: which are phones it wakes. On the channel: each
-// asked host, true for a phone; nil: nothing asked now (or no answer).
-func (a *App) askPhones(self string, devs []contacts.Device) <-chan map[string]bool {
-	out := make(chan map[string]bool, 1)
+// not asked about yet: which are phones it wakes. Its answer is kept and
+// shown as it comes; with none, they are taken for no phones until it is
+// asked again.
+func (a *App) askPhones(self string, devs []contacts.Device) {
 	a.mu.Lock()
 	dial := a.relayDial
 	var hosts []string
@@ -147,39 +164,44 @@ func (a *App) askPhones(self string, devs []contacts.Device) <-chan map[string]b
 			hosts = append(hosts, d.Host)
 		}
 	}
-	due := dial != nil && self != "" && len(hosts) > 0 && time.Since(a.phonesAt) >= phonesRetry
+	due := dial != nil && self != "" && len(hosts) > 0 && !a.phonesAsking && time.Since(a.phonesAt) >= phonesRetry
 	if due {
-		a.phonesAt = time.Now()
+		a.phonesAt, a.phonesAsking = time.Now(), true
 	}
 	a.mu.Unlock()
 	if !due {
-		out <- nil
-		return out
+		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), phonesTimeout)
 		defer cancel()
 		got, err := relay.Which(ctx, dial, self, hosts)
-		if err != nil {
-			if !errors.Is(err, relay.ErrUnavailable) {
-				log.Printf("[relay] which: %v", err)
-			}
-			out <- nil
-			return
-		}
 		m := map[string]bool{}
-		for _, h := range hosts {
-			m[h] = false
+		if err == nil {
+			for _, h := range hosts {
+				m[h] = false
+			}
+			for _, h := range got {
+				m[h] = true
+			}
+		} else if !errors.Is(err, relay.ErrUnavailable) {
+			log.Printf("[relay] which: %v", err)
 		}
-		for _, h := range got {
-			m[h] = true
-		}
+		a.notePhones(m)
 		a.mu.Lock()
-		a.phonesAt = time.Time{} // answered: a device added later is asked at once
+		a.phonesAsking = false
+		if err == nil {
+			a.phonesAt = time.Time{} // answered: a device added later is asked at once
+		}
+		if a.phonesTried == nil {
+			a.phonesTried = map[string]bool{}
+		}
+		for _, h := range hosts {
+			a.phonesTried[h] = true
+		}
 		a.mu.Unlock()
-		out <- m
+		menu.Refresh()
 	}()
-	return out
 }
 
 // setRelayDial is how the relay is reached, once the node is up.
@@ -198,11 +220,13 @@ func (a *App) deviceOnline(host string) bool {
 }
 
 // deviceOffline reports whether the device was asked and did not answer,
-// and is no phone to wake: it is not called (one not asked yet may be).
+// and is no phone to wake (the relay asked about it, if there is one): it
+// is not called. One neither online nor offline is still being asked, and
+// may be.
 func (a *App) deviceOffline(host string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.asked[host] && !a.online[host] && !a.phones[host]
+	return a.asked[host] && !a.online[host] && !a.phones[host] && (a.relayDial == nil || a.phonesTried[host])
 }
 
 // ToWake reports which of the devices are phones asleep: woken by the
@@ -276,8 +300,8 @@ func (a *App) notePhones(ph map[string]bool) (changed bool) {
 	return changed
 }
 
-// personOffline reports whether none of the person's devices (but this
-// one) answered: a red ● from the start, green once one answers.
+// personOffline reports whether the person has devices (but this one) and
+// none of them is there.
 func (a *App) personOffline(p *contacts.Person, self string) bool {
 	if p == nil {
 		return false
@@ -287,12 +311,19 @@ func (a *App) personOffline(p *contacts.Person, self string) bool {
 		if d.Host == self {
 			continue
 		}
-		if a.deviceOnline(d.Host) {
+		if !a.deviceOffline(d.Host) {
 			return false
 		}
 		has = true
 	}
 	return has
+}
+
+// personAsking reports whether the person has devices (but this one), none
+// online, and it is not known of all of them that they are not.
+func (a *App) personAsking(p *contacts.Person, self string) bool {
+	return p != nil && slices.ContainsFunc(p.Devices, func(d contacts.Device) bool { return d.Host != self }) &&
+		!a.personOnline(p, self) && !a.personOffline(p, self)
 }
 
 // personOnline reports whether any of the person's devices (but this one)

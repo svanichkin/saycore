@@ -22,6 +22,7 @@ type Item struct {
 	Tick    bool // the one chosen of its kind
 	Online  bool // a person whose Say answers
 	Offline bool // asked, and nothing answered
+	Asking  bool // being asked, not known yet
 	Here    bool // this device itself (not called)
 	// State: the item is a switch, On or Off ("": not one).
 	State string
