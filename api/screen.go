@@ -16,8 +16,14 @@ type Screen = screen.Screen
 // picture (the camera off, the video stopped).
 const FreezeAfter = screen.FreezeAfter
 
-// SetScreen makes s the screen calls are shown on, before calls begin.
-func SetScreen(s Screen) { screen.Set(s) }
+// SetScreen makes s the screen calls are shown on, before calls begin; nil:
+// a phone's app's own views (SetVideo), as with none set (Listen).
+func SetScreen(s Screen) {
+	if s == nil {
+		s = phone{}
+	}
+	screen.Set(s)
+}
 
 // viewChanges carries the screen's View changed (ViewChanged) to the call
 // on: its peer is asked for the new size.

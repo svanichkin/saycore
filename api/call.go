@@ -71,7 +71,9 @@ func Listen(ev Events) error {
 	if taking {
 		return nil
 	}
-	screen.Set(phone{}) // the phone's app shows the calls (SetVideo)
+	if !screen.IsSet() { // an app's window (SetScreen) may have come first: the node takes its time
+		SetScreen(nil) // the phone's app shows the calls (SetVideo)
+	}
 	if err := ListenOn(ev, contacts.DefaultPort); err != nil {
 		stopCalls()
 		return err

@@ -73,6 +73,9 @@ func Set(s Screen) {
 	current.Store(&s)
 }
 
+// IsSet reports whether a screen was set.
+func IsSet() bool { return current.Load() != nil }
+
 // Get is the screen calls are shown on (none set: one that shows nothing).
 func Get() Screen {
 	if s := current.Load(); s != nil {
