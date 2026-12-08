@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/svanichkin/saycore/conf"
 	"github.com/svanichkin/saycore/contacts"
 	"path/filepath"
 	"sync"
@@ -108,6 +109,7 @@ func Configure(s *Settings) error {
 	if err := udp.SetNetSim(s.NetSim); err != nil {
 		return err
 	}
+	conf.Verbose = s.Verbose // the core's own log too
 	if err := relay.SetPart(s.PushPart, s.PushKey); err != nil {
 		return err
 	}
