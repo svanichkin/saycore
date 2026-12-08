@@ -75,7 +75,6 @@ func NewCalls(t network.Transport, port int, view *tcp.TermSizeSync, hooks Media
 		if hooks.Started != nil {
 			hooks.Started(peerHost, sess.Done())
 		}
-		go logCallHealth(peerHost, sess.Done()) // DEBUG-TEMP
 		go showPeerPath(t, peerHost, sess.Done())
 		// The call's ghost mode, turned in the call's menu too (ghost.go);
 		// the caller asks for a direct link unless either side is in ghost
@@ -395,7 +394,6 @@ func (c *Calls) Redial(ctx context.Context, host string, port int, ev func(DialE
 			return ctx.Err()
 		}
 		ev(DialEvent{Step: DialCalling, Target: target, Attempt: attempt})
-		dialStarted := time.Now() // DEBUG-TEMP
 		res, err := c.dial(ctx, host, port, func() { ev(DialEvent{Step: DialRingingThere, Target: target}) })
 		if err != nil {
 			return err
@@ -403,8 +401,6 @@ func (c *Calls) Redial(ctx context.Context, host string, port int, ev func(DialE
 		if res.err == nil {
 			ev(DialEvent{Step: DialConnected, Target: target})
 			log.Printf("[p2p] dial established to %s", target)
-			log.Printf("[debug] redial: attempt %d connected in %v", attempt, time.Since(dialStarted).Round(time.Millisecond)) // DEBUG-TEMP
-			established := time.Now()                                                                                          // DEBUG-TEMP
 			delay, attempt = initialDelay, 0
 			select {
 			case <-ctx.Done():
@@ -418,8 +414,6 @@ func (c *Calls) Redial(ctx context.Context, host string, port int, ev func(DialE
 				return nil
 			}
 			log.Printf("[p2p] connection to %s lost", target)
-			// DEBUG-TEMP: why is in the "control stream ... ended" line just before.
-			log.Printf("[debug] redial: the call lasted %v; dialing again now", time.Since(established).Round(time.Millisecond))
 			ev(DialEvent{Step: DialLost, Target: target})
 			continue
 		}
@@ -437,7 +431,6 @@ func (c *Calls) Redial(ctx context.Context, host string, port int, ev func(DialE
 			ev(DialEvent{Step: DialBusy, Target: target, Attempt: attempt, Retry: delay})
 		default:
 			log.Printf("[p2p] dial failed: %v", res.err)
-			log.Printf("[debug] redial: attempt %d failed after %v; next in %v", attempt, time.Since(dialStarted).Round(time.Millisecond), delay) // DEBUG-TEMP
 			ev(DialEvent{Step: DialFailed, Target: target, Attempt: attempt, Retry: delay, Err: res.err})
 		}
 		timer := time.NewTimer(delay)
@@ -489,36 +482,6 @@ func showPeerPath(t network.Transport, peer string, done <-chan struct{}) {
 			callstate.UpdatePeerPath("")
 			return
 		case <-tick.C:
-		}
-	}
-}
-
-// logCallHealth logs the call's state every few seconds until the media
-// session ends, and how long it lasted. DEBUG-TEMP: remove once calls are
-// reliable.
-func logCallHealth(peer string, done <-chan struct{}) {
-	started := time.Now()
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-done:
-			log.Printf("[debug] media with %s stopped after %v", peer, time.Since(started).Round(time.Second))
-			return
-		case <-tick.C:
-			txA, txV, rxA, rxV := callstate.NetRateSnapshot()
-			rxVL, rxVAt := callstate.RxVideoLossSnapshot()
-			peerVL, peerVAt := callstate.PeerVideoLossSnapshot()
-			rxAL, rxAAt := callstate.RxAudioLossSnapshot()
-			age := func(t time.Time) string {
-				if t.IsZero() {
-					return "never"
-				}
-				return time.Since(t).Round(time.Second).String() + " ago"
-			}
-			log.Printf("[debug] health %s +%v: rtt %v; tx audio %.1f video %.1f kB/s; rx audio %.1f video %.1f kB/s; rx video loss %.0f%% (%s), peer's of ours %.0f%% (%s), rx audio loss %.0f%% (%s); ygg %v",
-				peer, time.Since(started).Round(time.Second), callstate.PeerLatencySnapshot(), txA, txV, rxA, rxV,
-				rxVL*100, age(rxVAt), peerVL*100, age(peerVAt), rxAL*100, age(rxAAt), network.Connected())
 		}
 	}
 }

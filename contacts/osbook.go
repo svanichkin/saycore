@@ -3,7 +3,6 @@ package contacts
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"time"
 )
@@ -74,7 +73,7 @@ func LoadOS() (*Book, error) {
 	b := &Book{os: true, Timing: "access " + accessTook.Round(time.Millisecond).String() + ", " + d.Timing}
 	for _, op := range d.People {
 		p := &Person{UID: op.ID, Given: op.Given, Family: op.Family, Middle: op.Middle, Nick: op.Nick}
-		if op.Photo { // DEBUG-TEMP below: which cards have pictures
+		if op.Photo {
 			p.photoTag, p.osPhoto = osPhotoTag(op.ID), true // its changes come as the book is read again
 		}
 		switch {
@@ -97,13 +96,6 @@ func LoadOS() (*Book, error) {
 		b.add(p)
 	}
 	b.sort()
-	photos := 0
-	for _, p := range b.All {
-		if p.osPhoto {
-			photos++
-		}
-	}
-	log.Printf("[debug] the system's book: %d cards, %d with pictures", len(b.All), photos) // DEBUG-TEMP: phone's pictures
 	if d.Error != "" {
 		return b, errors.New(d.Error)
 	}

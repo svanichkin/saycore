@@ -149,7 +149,6 @@ func clientHandleIncoming(conn net.Conn, br *bufio.Reader, host string, port int
 	notePeer(peer)
 	beginCallVideo(peer)
 	sendCard(conn, peer)
-	askPeerLog(conn) // DEBUG-TEMP
 
 	tcpKA, stopKeepalive := startTCPKeepalive(sessionCtx, conn, keepaliveInterval, keepaliveTimeout, true, pacer.active)
 	defer stopKeepalive()

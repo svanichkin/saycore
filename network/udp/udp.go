@@ -920,7 +920,6 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 			deadlineSetter = ds
 		}
 
-		lastRx := time.Now() // DEBUG-TEMP: gaps in what the peer sends
 		for {
 			select {
 			case <-stopCh:
@@ -948,17 +947,11 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 					setPeer(ua)
 				} else if !ua.IP.Equal(cur.IP) || ua.Port != cur.Port {
 					// Ignore packets from unexpected peers.
-					logs.LogV("[debug] udp: ignored %d bytes from %s (the peer is %s)", n, ua, cur) // DEBUG-TEMP
 					continue
 				}
 			}
 			// The call is alive, whatever the control connection does.
 			callstate.NotePeerHeard()
-
-			if gap := time.Since(lastRx); gap > time.Second { // DEBUG-TEMP
-				log.Printf("[debug] udp: the peer's packets back after %v without any", gap.Round(time.Millisecond))
-			}
-			lastRx = time.Now()
 
 			if n < mediaHeaderBytes+1 {
 				continue
@@ -983,7 +976,6 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 					continue
 				}
 				for k, frame := range frames {
-					traceVoiceRx(advanceMediaIndex(index, int32(k)*audioFrameTicks), "voice", len(frame)) // DEBUG-TEMP
 					queueAudioFrame(netAudioIn, advanceMediaIndex(index, int32(k)*audioFrameTicks), frame)
 				}
 
@@ -1001,7 +993,6 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 					for k, frame := range voiceFrames {
 						rxAudioBytes += uint64(len(frame))
 						if netAudioIn != nil {
-							traceVoiceRx(advanceMediaIndex(voiceFirst, int32(k)*audioFrameTicks), "video", len(frame)) // DEBUG-TEMP
 							queueAudioFrame(netAudioIn, advanceMediaIndex(voiceFirst, int32(k)*audioFrameTicks), frame)
 						}
 					}
@@ -1131,7 +1122,6 @@ func startVideoReceiver(wg *sync.WaitGroup,
 		type timedFrame struct {
 			index uint16
 			frame *codec.TextFrame
-			at    time.Time // DEBUG-TEMP: when it was decoded
 		}
 		queue := make([]timedFrame, 0, videoMaxQueuedFrames)
 		lastFrameAt := time.Time{}
@@ -1177,16 +1167,7 @@ func startVideoReceiver(wg *sync.WaitGroup,
 			if len(queue) == 0 {
 				return
 			}
-			// DEBUG-TEMP: the newest is shown, the older ones are passed over.
-			showNewest := func(why string) {
-				for _, f := range queue[:len(queue)-1] {
-					logs.LogV("[trace] video #%d passed over (%s)", f.index, why)
-				}
-				last := queue[len(queue)-1]
-				logs.LogV("[trace] video #%d shown %d ms after it was decoded (%s)", last.index, time.Since(last.at).Milliseconds(), why)
-			}
 			if playbackIndex == nil {
-				showNewest("no sound to keep in step with") // DEBUG-TEMP
 				display(queue[len(queue)-1].frame)
 				queue = queue[:0]
 				return
@@ -1203,15 +1184,6 @@ func startVideoReceiver(wg *sync.WaitGroup,
 			// frame instead of holding video until audio resumes.
 			if !ok || now.Sub(lastPlaybackMove) > videoAudioClockStall ||
 				mediaIndexDelta(queue[0].index, current) > videoMaxLeadTicks {
-				// DEBUG-TEMP: why the picture goes without the sound.
-				switch {
-				case !ok:
-					showNewest("the sound clock is not running")
-				case now.Sub(lastPlaybackMove) > videoAudioClockStall:
-					showNewest(fmt.Sprintf("the sound clock stood still %d ms", now.Sub(lastPlaybackMove).Milliseconds()))
-				default:
-					showNewest(fmt.Sprintf("%d ms ahead of the sound", mediaIndexDelta(queue[0].index, current)*int32(mediaTickDuration/time.Millisecond)))
-				}
 				display(queue[len(queue)-1].frame)
 				queue = queue[:0]
 				return
@@ -1226,9 +1198,6 @@ func startVideoReceiver(wg *sync.WaitGroup,
 				return
 			}
 			candidate := queue[selected]
-			for _, f := range queue[:selected] { // DEBUG-TEMP
-				logs.LogV("[trace] video #%d passed over (a newer frame is due)", f.index)
-			}
 			queue = append(queue[:0], queue[selected+1:]...)
 			// Allow for network transit delay reported by the TCP ping, while
 			// still dropping frames that are too old to be useful for sync.
@@ -1237,13 +1206,10 @@ func startVideoReceiver(wg *sync.WaitGroup,
 				staleLimit = videoMaxStaleThreshold
 			}
 			staleTicks := int32((staleLimit + mediaTickDuration - 1) / mediaTickDuration)
-			behind := mediaIndexDelta(current, candidate.index) * int32(mediaTickDuration/time.Millisecond) // DEBUG-TEMP
 			if mediaIndexDelta(current, candidate.index) <= staleTicks {
-				logs.LogV("[trace] video #%d shown in step with the sound (%d ms behind it, %d ms after decoding)", candidate.index, behind, time.Since(candidate.at).Milliseconds()) // DEBUG-TEMP
 				display(candidate.frame)
 			} else {
-				logs.LogV("[trace] video #%d not shown: %d ms behind the sound (limit %v)", candidate.index, behind, staleLimit) // DEBUG-TEMP
-				loss.late(1)                                                                                                     // arrived after its sound had played
+				loss.late(1) // arrived after its sound had played
 			}
 		}
 
@@ -1270,7 +1236,7 @@ func startVideoReceiver(wg *sync.WaitGroup,
 					return
 				}
 			}
-			queue = append(queue, timedFrame{index: index, frame: tv, at: time.Now()})
+			queue = append(queue, timedFrame{index: index, frame: tv})
 			sort.Slice(queue, func(i, j int) bool {
 				return mediaIndexDelta(queue[i].index, queue[j].index) < 0
 			})

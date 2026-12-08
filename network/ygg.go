@@ -7,7 +7,6 @@ import (
 	"net"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	ygg "github.com/svanichkin/ygg"
@@ -75,9 +74,6 @@ func newYggTransport(verbose bool, cfgPath string) (Transport, error) {
 	_ = ygg.SetLAN(false, lanPassword)
 	ygg.SetDirect(false)
 	ygg.SetConnectivityHandler(func(connected bool) {
-		if yggConnected.Swap(connected) != connected { // DEBUG-TEMP
-			log.Printf("[debug] ygg: connected to the network: %v", connected)
-		}
 		if connected {
 			t.readyOnce.Do(func() {
 				close(t.readyCh)
@@ -226,10 +222,3 @@ func (t *yggTransport) peeredWith(host string, ok func(uri string) bool) bool {
 	}
 	return false
 }
-
-// yggConnected is whether the node has peers (DEBUG-TEMP).
-var yggConnected atomic.Bool
-
-// Connected reports whether the Yggdrasil node has peers (DEBUG-TEMP: for
-// the call health log).
-func Connected() bool { return yggConnected.Load() }

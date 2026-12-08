@@ -100,7 +100,6 @@ func (a *App) putPhotoFile(uid, path, key string) {
 
 // putPhoto writes the picture (nil: none) on the card and goes back to it.
 func (a *App) putPhoto(uid string, jpeg []byte) {
-	log.Printf("[contacts] a picture of %d bytes for %s", len(jpeg), uid) // DEBUG-TEMP: a card's picture
 	a.updater(uid)(func(p *contacts.Person) { p.SetPhoto(jpeg) })
 	menu.Get().BackTo("photo")
 }

@@ -2,8 +2,6 @@
 
 package device
 
-import "time"
-
 // ringRenderer feeds the device's output ring from a PlaybackQueue, like
 // queueRenderer feeds a device callback: it hides discontinuities, reports
 // played samples to the queue and advances the speaker's media clock, from
@@ -24,17 +22,12 @@ type ringRenderer struct {
 	lastOut int16 // last sample written
 
 	// frames written, oldest first: where each starts in the ring's sample
-	// count, for the media clock and the frame trace.
-	frames  []ringFrame
-	played  uint64 // samples reported to the queue as played
-	lastIdx uint16 // the frame played last, for the trace
+	// count, for the media clock.
+	frames []ringFrame
+	played uint64 // samples reported to the queue as played
 
 	final RingState // after the unit stopped, for release
 
-	stats      playStats // DEBUG-TEMP
-	lastState  RingState // DEBUG-TEMP
-	statsAt    RingState // DEBUG-TEMP
-	statsSince time.Time // DEBUG-TEMP
 }
 
 type ringFrame struct {
@@ -42,7 +35,6 @@ type ringFrame struct {
 	length       int
 	index        uint16
 	mediaSamples int
-	started      bool
 }
 
 func (r *ringRenderer) step() {
@@ -56,8 +48,7 @@ func (r *ringRenderer) step() {
 		r.renderedSince(st)
 	}
 	r.played = st.Played
-	r.traceAndClock(st)
-	r.noteStats(st) // DEBUG-TEMP
+	r.moveClock(st)
 
 	// Keep the ring filled ahead.
 	queued := int(st.Written - st.Played)
@@ -85,7 +76,6 @@ func (r *ringRenderer) step() {
 		if n == 0 {
 			break
 		}
-		r.stats.noteWritten(r.pending[:n]) // DEBUG-TEMP
 		if r.onRender != nil {
 			r.history = append(r.history, r.pending[:n]...)
 		}
@@ -113,19 +103,14 @@ func (r *ringRenderer) renderedSince(st RingState) {
 	}
 }
 
-// traceAndClock moves the speaker's media clock to what the device has taken
-// and notes the frames it started.
-func (r *ringRenderer) traceAndClock(st RingState) {
+// moveClock moves the speaker's media clock to what the device has taken.
+func (r *ringRenderer) moveClock(st RingState) {
 	// Frames played through are of no more use, but the one playing.
 	for len(r.frames) > 1 && r.frames[1].start <= st.Played {
-		r.noteStarted(&r.frames[0], st)
 		r.frames = r.frames[1:]
 	}
 	if len(r.frames) == 0 {
 		return
-	}
-	if r.frames[0].start <= st.Played {
-		r.noteStarted(&r.frames[0], st)
 	}
 	if r.samplesPerMediaTick <= 0 {
 		return
@@ -151,15 +136,6 @@ func (r *ringRenderer) traceAndClock(st RingState) {
 	}
 	s.playbackTick.Store(end)
 	s.playbackSet.Store(true)
-}
-
-func (r *ringRenderer) noteStarted(f *ringFrame, st RingState) {
-	if f.started {
-		return
-	}
-	f.started = true
-	r.lastIdx = f.index
-	tracePlay(PlayEvent{Kind: PlayStarted, Index: f.index, At: time.Now(), Samples: f.length / r.ch()}) // DEBUG-TEMP
 }
 
 // release returns what was queued but never played to the queue's sample
