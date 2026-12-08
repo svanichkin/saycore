@@ -45,13 +45,13 @@ func TestMenu(t *testing.T) {
 	}
 	set := items(t, `["settings","net"]`)
 	lan := set["lan"]
-	if !lan.Does || lan.Switch != "on" {
+	if !lan.Does || lan.State != "on" {
 		t.Fatalf("Local network: %+v", lan)
 	}
 	if err := MenuDo(`["settings","net","lan"]`); err != nil {
 		t.Fatal(err)
 	}
-	if core.LAN() || items(t, `["settings","net"]`)["lan"].Switch != "off" {
+	if core.LAN() || items(t, `["settings","net"]`)["lan"].State != "off" {
 		t.Fatal("Local network not turned off")
 	}
 	if err := MenuDo(`["settings","nothing"]`); err == nil {

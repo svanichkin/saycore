@@ -46,7 +46,7 @@ type MenuEvents interface {
 	Status(text string)
 }
 
-// A switch's states (Item.Switch), and what an item does, for the app's
+// A switch's states (Item.State), and what an item does, for the app's
 // sign of it (Item.Act).
 const (
 	SwitchOn  = menu.On
@@ -69,7 +69,7 @@ type Item struct {
 	Online  bool    `json:"online,omitempty"`
 	Offline bool    `json:"offline,omitempty"`
 	Here    bool    `json:"here,omitempty"`   // this device itself (not called)
-	Switch  string  `json:"switch,omitempty"` // a switch: "on" or "off"
+	State   string  `json:"state,omitempty"`  // a switch: "on" or "off"
 	Act     string  `json:"act,omitempty"`    // what one without words does: "add", "delete", "share"; or "save": the app's sign for it
 	Opens   bool    `json:"opens,omitempty"`  // Menu(its path) is its column
 	Leaf    bool    `json:"leaf,omitempty"`   // opened: only entered (MenuEnter), nothing to show
@@ -561,7 +561,7 @@ func find(col []menu.Item, key string) (menu.Item, bool) {
 
 func itemOf(it menu.Item) Item {
 	out := Item{Key: it.ID(), Text: it.Text, Start: it.Start, Bottom: it.Bottom, Tick: it.Tick,
-		Online: it.Online, Offline: it.Offline, Here: it.Here, Switch: it.Switch, Act: it.Act, Opens: it.Open != nil, Leaf: it.Leaf,
+		Online: it.Online, Offline: it.Offline, Here: it.Here, State: it.State, Act: it.Act, Opens: it.Open != nil, Leaf: it.Leaf,
 		Does: it.Do != nil, Camera: it.Camera, Hovers: it.Hover != nil, Flash: it.Flash,
 		Danger: it.Danger, Confirm: it.Confirm, Off: it.Off, Back: it.Back, Close: it.Close, CloseTo: it.CloseTo,
 		Need: it.Need, Filled: it.Filled, Apart: it.Apart, Icon: it.Icon, Short: it.Short, Picture: it.Picture, Share: it.Share != nil}

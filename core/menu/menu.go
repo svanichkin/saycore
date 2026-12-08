@@ -24,8 +24,8 @@ type Item struct {
 	Online  bool // a person whose Say answers
 	Offline bool // asked, and nothing answered
 	Here    bool // this device itself (not called)
-	// Switch: the item is a switch, On or Off ("": not one).
-	Switch string
+	// State: the item is a switch, On or Off ("": not one).
+	State string
 	// Act: what an item without words does (ActAdd, ActDelete, ActShare),
 	// or one with them that keeps what was made (ActSave): the app has its own sign
 	// for each ("": none of them).
@@ -119,7 +119,7 @@ func (it Item) ID() string {
 	return it.Text
 }
 
-// A switch's states (Item.Switch).
+// A switch's states (Item.State).
 const (
 	On  = "on"
 	Off = "off"
@@ -287,9 +287,9 @@ func DoSound(it Item, col []Item) string {
 		return "delete"
 	case it.Act == ActAdd:
 		return "add"
-	case it.Switch == On:
+	case it.State == On:
 		return "off"
-	case it.Switch == Off:
+	case it.State == Off:
 		return "on"
 	case it.Flash != "":
 		return "copied"

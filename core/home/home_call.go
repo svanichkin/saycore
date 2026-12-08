@@ -33,7 +33,7 @@ func wayItems(last Way, inGhost, start, off bool, call func(Way), ghostTo func(b
 	return []menu.Item{
 		{Key: "plain", Text: lang.T(lang.CallPlain), Icon: "phone", Off: off, Start: start && last == Voice, Do: func() { call(Voice) }},
 		{Key: "video", Text: lang.T(lang.CallVideo), Icon: "video", Off: off, Start: start && last == Video, Do: func() { call(Video) }},
-		{Key: "ghost", Text: lang.T(lang.HomeGhost), Switch: menu.SwitchOf(inGhost), Off: off, Do: func() { ghostTo(!inGhost) }},
+		{Key: "ghost", Text: lang.T(lang.HomeGhost), State: menu.SwitchOf(inGhost), Off: off, Do: func() { ghostTo(!inGhost) }},
 	}
 }
 

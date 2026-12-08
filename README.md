@@ -24,8 +24,9 @@ Anything else can be too.
 - **Chat and files** during a call.
 - **Contacts**: the system's address book or a folder of vCards, who is
   online.
-- **The menu as a model**: items, their marks and what they do, in 40
-  languages; a screen only draws it.
+- **The menu as a model**: items, what each is (a switch on or off, a person
+  online, the one chosen) and does (opens, adds, deletes, copies), in 40
+  languages. Signs, colours and the way round are the app's.
 - **What a screen needs to draw a call**: the figures under the views, the
   ping, the pictures of both sides. How it looks is the app's.
 

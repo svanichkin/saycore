@@ -44,7 +44,7 @@ func (a *App) ghostLookMenu() []menu.Item {
 	}
 	if ghost.Cover() == ghost.CoverEyes {
 		on := ghost.Tilt()
-		items = append(items, menu.Item{Key: "tilt", Text: lang.T(lang.GhostTilt), Switch: menu.SwitchOf(on), Do: func() { ghost.SetTilt(!on) }})
+		items = append(items, menu.Item{Key: "tilt", Text: lang.T(lang.GhostTilt), State: menu.SwitchOf(on), Do: func() { ghost.SetTilt(!on) }})
 	}
 	return append(items,
 		menu.Item{Key: "fill", Text: lang.T(lang.GhostFill) + " " + lang.T(ghostFillName[ghost.Fill()]), Open: func() []menu.Item {

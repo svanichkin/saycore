@@ -1092,8 +1092,8 @@ func NetItems() []menu.Item {
 	forcedLAN, forcedP2P := core.Forced()
 	lan, p2p := core.LAN(), core.Direct()
 	return []menu.Item{
-		{Key: "lan", Text: lang.T(lang.HomeLAN), Switch: menu.SwitchOf(lan), Off: forcedLAN, Do: func() { core.SetLAN(!lan) }},
-		{Key: "p2p", Text: lang.T(lang.HomeP2P), Switch: menu.SwitchOf(p2p), Off: forcedP2P, Do: func() { core.SetDirect(!p2p) }},
+		{Key: "lan", Text: lang.T(lang.HomeLAN), State: menu.SwitchOf(lan), Off: forcedLAN, Do: func() { core.SetLAN(!lan) }},
+		{Key: "p2p", Text: lang.T(lang.HomeP2P), State: menu.SwitchOf(p2p), Off: forcedP2P, Do: func() { core.SetDirect(!p2p) }},
 	}
 }
 
@@ -1103,7 +1103,7 @@ func netMenu() []menu.Item { return append(NetItems(), menu.BackItem(), menu.Clo
 // soundsItem turns the menu's sounds.
 func soundsItem() menu.Item {
 	snd := core.MenuSounds()
-	return menu.Item{Key: "sounds", Text: lang.T(lang.HomeMenuSounds), Switch: menu.SwitchOf(snd), Do: func() { core.SetMenuSounds(!snd) }}
+	return menu.Item{Key: "sounds", Text: lang.T(lang.HomeMenuSounds), State: menu.SwitchOf(snd), Do: func() { core.SetMenuSounds(!snd) }}
 }
 
 // displayName names the ways names are shown (after Отображение контактов).

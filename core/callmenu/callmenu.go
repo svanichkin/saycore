@@ -78,17 +78,17 @@ func On(key string) bool {
 // mode and hanging up (when SetHangup gave it).
 func Self() []menu.Item {
 	items := []menu.Item{
-		{Key: Mic, Text: lang.T(lang.MenuMic), Switch: menu.SwitchOf(On(Mic)), Do: func() {
+		{Key: Mic, Text: lang.T(lang.MenuMic), State: menu.SwitchOf(On(Mic)), Do: func() {
 			logs.LogV("[ui] microphone on %v (menu)", mediactrl.ToggleCapture())
 		}},
-		{Key: Camera, Text: lang.T(lang.MenuCam), Switch: menu.SwitchOf(On(Camera)), Do: func() {
+		{Key: Camera, Text: lang.T(lang.MenuCam), State: menu.SwitchOf(On(Camera)), Do: func() {
 			v := mediactrl.ToggleVideo()
 			logs.LogV("[ui] camera on %v (menu)", v)
 			if !v {
 				screen.Get().ClearLocal() // our view loses the signal now
 			}
 		}},
-		{Key: Ghost, Text: lang.T(lang.HomeGhost), Switch: menu.SwitchOf(On(Ghost)), Do: core.ToggleCallGhost},
+		{Key: Ghost, Text: lang.T(lang.HomeGhost), State: menu.SwitchOf(On(Ghost)), Do: core.ToggleCallGhost},
 	}
 	if f := hangup(); f != nil {
 		items = append(items, menu.Item{Key: HangUp, Text: lang.T(lang.CallEnd), Close: true, Do: func() {
@@ -103,10 +103,10 @@ func Self() []menu.Item {
 // (shown or not: not shown, its view loses the signal).
 func Peer() []menu.Item {
 	return []menu.Item{
-		{Key: Sound, Text: lang.T(lang.MenuPeerSound), Switch: menu.SwitchOf(On(Sound)), Do: func() {
+		{Key: Sound, Text: lang.T(lang.MenuPeerSound), State: menu.SwitchOf(On(Sound)), Do: func() {
 			logs.LogV("[ui] the peer's sound played %v (menu)", mediactrl.TogglePlayback())
 		}},
-		{Key: Video, Text: lang.T(lang.MenuPeerVideo), Switch: menu.SwitchOf(On(Video)), Do: func() {
+		{Key: Video, Text: lang.T(lang.MenuPeerVideo), State: menu.SwitchOf(On(Video)), Do: func() {
 			logs.LogV("[ui] the peer's video shown %v (menu)", mediactrl.TogglePeerVideo())
 		}},
 	}
