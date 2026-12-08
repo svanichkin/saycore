@@ -33,6 +33,12 @@ type DialFunc func(host string, port int) (net.Conn, error)
 // ErrUnavailable: this build cannot talk to the relay (no -tags nobignum).
 var ErrUnavailable = errors.New("relay: not in this build")
 
+// Refused is the relay's own no (asked too often, say): it was reached and
+// it answered.
+type Refused string
+
+func (r Refused) Error() string { return "relay: " + string(r) }
+
 // where is the relay's host and port.
 func where() (string, int) {
 	v := os.Getenv("SAY_RELAY")

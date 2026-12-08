@@ -68,7 +68,7 @@ func ask(ctx context.Context, dial DialFunc, self string, m message) (message, e
 			return message{}, fmt.Errorf("relay: %w", err)
 		}
 		if r.Op != "ok" {
-			return r, errors.New("relay: " + r.Error)
+			return r, Refused(r.Error)
 		}
 		return r, nil
 	}

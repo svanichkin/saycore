@@ -2,6 +2,7 @@ package home
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ type diagState struct {
 	mu         sync.Mutex
 	net, relay int // 0 being asked, 1 yes, -1 no
 	push       int // 0 not registered here (a computer), 1 yes, -1 no
+	check      int // the checks begun: only the last one's answers count
 	netCheck   func(ctx context.Context) error
 }
 
@@ -56,6 +58,8 @@ func (a *App) diagItem() menu.Item {
 func (a *App) checkDiag() {
 	a.diag.mu.Lock()
 	a.diag.net, a.diag.relay = 0, 0
+	a.diag.check++
+	this := a.diag.check
 	check := a.diag.netCheck
 	a.diag.mu.Unlock()
 	a.mu.Lock()
@@ -65,6 +69,10 @@ func (a *App) checkDiag() {
 	go func() {
 		set := func(v *int, err error) {
 			a.diag.mu.Lock()
+			if a.diag.check != this { // opened again meanwhile
+				a.diag.mu.Unlock()
+				return
+			}
 			*v = 1
 			if err != nil {
 				*v = -1
@@ -87,13 +95,34 @@ func (a *App) checkDiag() {
 		start := time.Now()
 		err = relay.ErrUnavailable
 		if dial != nil && self != "" {
-			_, err = relay.Which(ctx, dial, self, []string{self})
+			err = relayAnswers(ctx, dial, self)
 		}
 		if err != nil {
 			log.Printf("[diag] the relay (%v): %v", time.Since(start).Round(time.Millisecond), err)
 		}
 		set(&a.diag.relay, err)
 	}()
+}
+
+// relayAnswers asks the relay until it answers or ctx ends: a dial lost on
+// the way tells nothing yet. A refusal (asked a moment ago, at the start or
+// by these lines opened before) is an answer too.
+func relayAnswers(ctx context.Context, dial relay.DialFunc, self string) error {
+	for {
+		_, err := relay.Which(ctx, dial, self, []string{self})
+		var refused relay.Refused
+		if err == nil || errors.As(err, &refused) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Second):
+		}
+		if errors.Is(err, relay.ErrUnavailable) {
+			return err
+		}
+	}
 }
 
 // diagMenu: the lines as they are.
