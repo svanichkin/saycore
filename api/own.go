@@ -4,24 +4,25 @@ import (
 	"strconv"
 
 	"github.com/svanichkin/saycore/core/menu"
+	"github.com/svanichkin/saycore/core/selfview"
 )
 
 // Own is an item of the app's own in the settings (SetSettings): its words
 // and what it does are the app's; it is shown, chosen and done as every
 // item of the menu. Open: it opens a column of them (< and x are put under
-// them); Do: it is done; Slide: a slider; Me: our own picture, shown as a
-// person's is on their card (our card's, else our initials; no card: an
-// empty one), to be seen only.
+// them); Do: it is done; Slide: a slider. Camera: while the column it
+// opens is open, our camera's picture stands over it, as it is (as over ghost
+// mode's Appearance, nothing covered).
 type Own struct {
-	Key   string
-	Text  string
-	Tick  bool // the one chosen among its column's
-	Start bool // chosen as its column opens
-	Apart bool // a block of its own begins with it
-	Do    func()
-	Open  func() []Own
-	Slide *Slide
-	Me    bool
+	Key    string
+	Text   string
+	Tick   bool // the one chosen among its column's
+	Start  bool // chosen as its column opens
+	Apart  bool // a block of its own begins with it
+	Do     func()
+	Open   func() []Own
+	Slide  *Slide
+	Camera bool
 }
 
 // Slide is a number from 0 to Max moved on a slider, Step at a time; Set is
@@ -49,18 +50,15 @@ func SetSettings(items func() []Own) {
 func ownItems(own []Own) []menu.Item {
 	var out []menu.Item
 	for _, o := range own {
-		if o.Me {
-			if a, err := app(); err == nil {
-				out = append(out, menu.Item{Key: o.Key, Avatar: a.MyPicture(), Picture: true})
-			}
-			continue
-		}
 		it := menu.Item{Key: o.Key, Text: o.Text, Tick: o.Tick, Start: o.Start, Apart: o.Apart}
 		if o.Do != nil {
 			it.Do = func() { o.Do(); menu.Refresh() }
 		}
 		if o.Open != nil {
 			it.Open = func() []menu.Item { return append(ownItems(o.Open()), menu.BackItem(), menu.CloseItem()) }
+		}
+		if o.Camera {
+			it.Camera, it.Enter, it.Leave = true, func() { selfview.SetBare(true) }, func() { selfview.SetBare(false) }
 		}
 		if s := o.Slide; s != nil {
 			it.Text = ""

@@ -36,6 +36,7 @@ var (
 	// taken (Take), shown instead until Release.
 	plain      bool
 	last, held *codec.Frame
+	bare       bool // the camera as it is, nothing covered (SetBare)
 )
 
 // SetPlain: our picture is the camera's as it is (on: a person's picture
@@ -44,6 +45,14 @@ var (
 func SetPlain(on bool) {
 	mu.Lock()
 	plain, last, held = on, nil, nil
+	mu.Unlock()
+}
+
+// SetBare: our picture is the camera's as it is (on: shown for its shape, not
+// its look), or ghost mode's look again (off).
+func SetBare(on bool) {
+	mu.Lock()
+	bare = on
 	mu.Unlock()
 }
 
@@ -104,6 +113,12 @@ func shown(f codec.Frame) codec.Frame {
 		}
 	}
 	return out
+}
+
+func isBare() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return bare
 }
 
 func isPlain() bool {
@@ -229,6 +244,10 @@ func camera() bool {
 			}
 			if isPlain() {
 				tell(shown(codec.Frame{Data: f.Data, Width: f.Width, Height: f.Height}))
+				continue
+			}
+			if isBare() {
+				tell(codec.Frame{Data: f.Data, Width: f.Width, Height: f.Height})
 				continue
 			}
 			eyes.Accent = ghost.Accent()
