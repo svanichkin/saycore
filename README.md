@@ -40,7 +40,7 @@ Anything else can be too.
 | `device` | Camera, microphone, speaker. |
 | `contacts` | The address book. |
 | `face`, `ghost`, `snow` | Faces for ghost mode, ghost voices and covers, the snow where video is lost. |
-| `lang` | Every text, in 40 languages (`lang/texts`). |
+| `lang` | The core's texts, in 40 languages (`lang/texts`); an app's own are read with `lang.Load`, in the same language. |
 | `mediactrl`, `conf`, `logs`, `dbg` | Media switches, the configuration's lock, logs. |
 | `third_party/malgo` | A copy of [malgo](https://github.com/gen2brain/malgo) with a C-only audio callback and Windows' communications streams (see its README). |
 

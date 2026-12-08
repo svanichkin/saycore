@@ -9,7 +9,6 @@ import (
 	"github.com/svanichkin/saycore/core"
 	"github.com/svanichkin/saycore/core/callmenu"
 	"github.com/svanichkin/saycore/core/callstate"
-	"github.com/svanichkin/saycore/core/caption"
 	"github.com/svanichkin/saycore/core/menu"
 	"github.com/svanichkin/saycore/core/screen"
 )
@@ -55,49 +54,40 @@ func CallMenuDo(key string) error {
 	return nil
 }
 
-// Caption is what stands under a view in a call (core/caption): Line all
-// of it ("30fps TX↑ A2kBps V12kBps"), A and V its sound's and video's
-// parts (their rates, or AMUTE, VMUTE: switched off); and the same as
-// figures apart, shown by the view's switches: FPS "30 fps", Audio and
-// Video "2 kBps" ("": switched off).
-type Caption struct {
-	Line  string `json:"line"`
-	A     string `json:"a"`
-	V     string `json:"v"`
-	FPS   string `json:"fps"`
-	Audio string `json:"audio,omitempty"`
-	Video string `json:"video,omitempty"`
+// Figures are what a view's media runs at now, under the view or wherever
+// an app shows them: the frames a second (ours, those sent to the peer: an
+// unchanged frame sends nothing; the peer's, those given to the screens),
+// the sound's and the video's rates in kilobytes a second, and whether
+// each is on (our microphone and camera, the peer's sound and video here).
+type Figures struct {
+	FPS     int     `json:"fps"`
+	Audio   float64 `json:"audio"`
+	Video   float64 `json:"video"`
+	AudioOn bool    `json:"audioOn"`
+	VideoOn bool    `json:"videoOn"`
 }
 
-// CaptionOf is our view's caption (peer false) or the peer view's, now:
-// the frames a second are, ours, those sent to the peer, the peer's, those
-// the call's video gave the screens (the core's count, every screen's).
-func CaptionOf(peer bool) Caption {
-	label, spaced := caption.Sent(), caption.SentSpaced()
+// FiguresOf are our view's figures now (peer false) or the peer view's.
+func FiguresOf(peer bool) Figures {
+	txA, txV, rxA, rxV := callstate.NetRateSnapshot()
 	if peer {
-		label, spaced = caption.Received(), caption.ReceivedSpaced()
+		return Figures{FPS: callstate.RxVideoFPS(), Audio: rxA, Video: rxV, AudioOn: CallSwitchOn(CallSound), VideoOn: CallSwitchOn(CallVideo)}
 	}
-	a, v := caption.Parts(peer)
-	audio, video := caption.Rates(peer)
-	return Caption{Line: caption.Line(peer, label, a, v), A: a, V: v, FPS: spaced, Audio: audio, Video: video}
+	return Figures{FPS: callstate.TxVideoFPS(), Audio: txA, Video: txV, AudioOn: CallSwitchOn(CallMic), VideoOn: CallSwitchOn(CallCamera)}
 }
 
-// CallCaption is CaptionOf as JSON (an app's).
-func CallCaption(peer bool) (string, error) {
-	b, err := json.Marshal(CaptionOf(peer))
+// CallFigures is FiguresOf as JSON (an app's not in Go).
+func CallFigures(peer bool) (string, error) {
+	b, err := json.Marshal(FiguresOf(peer))
 	return string(b), err
 }
 
-// Ping is the peer's route and the time there and back, between the
-// views ("" each when not known): Path "P2P", Latency as a figure apart
-// "42 ms"; as a caption reads it, Line the route and the time "P2P 42ms",
-// Short the time alone "42ms" (where the route does not fit).
-type Ping struct {
-	Path    string `json:"path,omitempty"`
-	Latency string `json:"latency,omitempty"`
-	Line    string `json:"line,omitempty"`
-	Short   string `json:"short,omitempty"`
-}
+// PeerPath is the route the call takes now ("P2P": straight to the peer;
+// "" not known).
+func PeerPath() string { return callstate.PeerPathSnapshot() }
+
+// PeerLatencyMs is PeerLatency in milliseconds (an app's not in Go).
+func PeerLatencyMs() int { return int(PeerLatency().Milliseconds()) }
 
 // PeerLatency is the time there and back to the peer now (0: not known).
 func PeerLatency() time.Duration { return callstate.PeerLatencySnapshot() }
@@ -113,23 +103,7 @@ func OnPingChange(f func()) { callstate.OnPathChange(f) }
 // peer's shown, as a picture made for a shot has them.
 func ShotRates(n int) {
 	callstate.UpdateTxVideoFPS(n)
-	caption.SetReceived(n)
-}
-
-// PingOf is the call's Ping now.
-func PingOf() Ping {
-	path, short := caption.Ping()
-	p := Ping{Path: path, Latency: caption.LatencySpaced(PeerLatency()), Short: short}
-	if short != "" {
-		p.Line = caption.Join(path, short)
-	}
-	return p
-}
-
-// CallPing is PingOf as JSON (an app's).
-func CallPing() (string, error) {
-	b, err := json.Marshal(PingOf())
-	return string(b), err
+	callstate.SetRxVideoFPS(n)
 }
 
 // Peer is who a call is with (being dialled, ringing or talking): their

@@ -180,10 +180,6 @@ func Messages() []Message {
 // historyLimit is how many chat entries are kept.
 const historyLimit = 500
 
-// Attach is the sign before the line being typed where a file can be
-// chosen to send (the window's, a phone's): a paperclip, the font's own.
-const Attach = "📎"
-
 // appendLocked adds an entry, dropping the oldest beyond the limit (and
 // keeping the live entries pointing at theirs).
 func appendLocked(m Message) {

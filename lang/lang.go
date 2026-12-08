@@ -1,6 +1,8 @@
-// Package lang holds what Say says to the user, in the user's language: the
-// system's (the first of its preferred languages that Say speaks) or the one
-// -lang names. English is the default and fills any gap.
+// Package lang holds what the core says to the user (the menu, where a call
+// made is, the files in the chat), in the user's language: the system's
+// (UseSystem) or the one the app sets (Set). English is the default and
+// fills any gap. An app's own texts are read the same way (Load), in the
+// language in use here.
 package lang
 
 import (
@@ -23,13 +25,6 @@ import (
 type Key string
 
 const (
-	BootServer          Key = "BootServer"
-	BootClient          Key = "BootClient"
-	Failure             Key = "Failure"
-	JackIn              Key = "JackIn"
-	YggMesh             Key = "YggMesh"
-	NodeOnline          Key = "NodeOnline"
-	HandOver            Key = "HandOver"
 	Dialing             Key = "Dialing"
 	Punching            Key = "Punching"
 	Redial              Key = "Redial"
@@ -39,33 +34,22 @@ const (
 	SignalLost          Key = "SignalLost"
 	Rerouting           Key = "Rerouting"
 	LineBusy            Key = "LineBusy"
-	IncomingCall        Key = "IncomingCall"
 	RingingThere        Key = "RingingThere"
 	BusyRetry           Key = "BusyRetry"
 	NoCarrier           Key = "NoCarrier"
 	Retry               Key = "Retry"
-	Standby             Key = "Standby"
-	AwaitSignal         Key = "AwaitSignal"
-	LinkActive          Key = "LinkActive"
-	TooSmall            Key = "TooSmall"
 	Mismatch            Key = "Mismatch"
 	PeerRuns            Key = "PeerRuns"
 	YouRun              Key = "YouRun"
 	PatchBoth           Key = "PatchBoth"
 	OlderVersion        Key = "OlderVersion"
 	ThisVersion         Key = "ThisVersion"
-	NoSignal            Key = "NoSignal"
-	Copy                Key = "Copy"
-	Copied              Key = "Copied"
 	LegacyPeer          Key = "LegacyPeer"
 	UnknownCodec        Key = "UnknownCodec"
 	Codecs              Key = "Codecs"
 	MsgFailed           Key = "MsgFailed"
 	WaitFile            Key = "WaitFile"
 	Sending             Key = "Sending"
-	ChatMessage         Key = "ChatMessage"
-	ChatAttachPhoto     Key = "ChatAttachPhoto"
-	ChatAttachFile      Key = "ChatAttachFile"
 	Receiving           Key = "Receiving"
 	Sent                Key = "Sent"
 	Unconfirmed         Key = "Unconfirmed"
@@ -76,7 +60,6 @@ const (
 	NotRegular          Key = "NotRegular"
 	PeerSaid            Key = "PeerSaid"
 	AwaitConfirm        Key = "AwaitConfirm"
-	Stopped             Key = "Stopped"
 	MenuMic             Key = "MenuMic"
 	MenuCam             Key = "MenuCam"
 	MenuPeerSound       Key = "MenuPeerSound"
@@ -85,7 +68,6 @@ const (
 	HomeContacts        Key = "HomeContacts"
 	HomeDial            Key = "HomeDial"
 	HomeCopied          Key = "HomeCopied"
-	HomeCallOn          Key = "HomeCallOn"
 	HomePending         Key = "HomePending"
 	HomeConfirm         Key = "HomeConfirm"
 	HomeAddTo           Key = "HomeAddTo"
@@ -171,21 +153,10 @@ const (
 	HomeDiagPush        Key = "HomeDiagPush"
 	CallPlain           Key = "CallPlain"
 	CallVideo           Key = "CallVideo"
-	AnswerPlain         Key = "AnswerPlain"
-	AnswerGhost         Key = "AnswerGhost"
-	AnswerGhostToo      Key = "AnswerGhostToo"
-	Decline             Key = "Decline"
-	IncomingGhost       Key = "IncomingGhost"
-	TrayOpen            Key = "TrayOpen"
-	TrayQuit            Key = "TrayQuit"
 	HomeShowGivenFamily Key = "HomeShowGivenFamily"
 	HomeShowFamilyGiven Key = "HomeShowFamilyGiven"
 	HomeShowShort       Key = "HomeShowShort"
 	HomeNoAccess        Key = "HomeNoAccess"
-	PermCamera          Key = "PermCamera"
-	PermMicrophone      Key = "PermMicrophone"
-	PermContacts        Key = "PermContacts"
-	PermLocalNetwork    Key = "PermLocalNetwork"
 )
 
 // The texts, by language code (texts/<code>.json). The status screens
@@ -196,20 +167,21 @@ const (
 //go:embed texts/*.json
 var files embed.FS
 
-var tables = load()
+var own = Load(files)
 
-// en is English: the default, and what fills any gap.
-var en = tables["en"]
+// Texts are the texts of an app, or the core's: a table a language.
+type Texts struct{ tables map[string]map[Key]string }
 
-// load reads the texts' files.
-func load() map[string]map[Key]string {
+// Load reads texts/<code>.json of files, one a language, English (en)
+// filling any gap.
+func Load(files fs.FS) *Texts {
 	out := map[string]map[Key]string{}
 	names, err := fs.Glob(files, "texts/*.json")
 	if err != nil {
 		panic(err)
 	}
 	for _, name := range names {
-		data, err := files.ReadFile(name)
+		data, err := fs.ReadFile(files, name)
 		if err != nil {
 			panic(err)
 		}
@@ -219,8 +191,27 @@ func load() map[string]map[Key]string {
 		}
 		out[strings.TrimSuffix(path.Base(name), ".json")] = t
 	}
-	return out
+	return &Texts{out}
 }
+
+// T is the text for k in the language in use (English where it has none),
+// with args put in as fmt does.
+func (t *Texts) T(k Key, args ...any) string {
+	s := t.tables[Code()][k]
+	if s == "" {
+		s = t.tables["en"][k]
+	}
+	if len(args) == 0 {
+		return s
+	}
+	return fmt.Sprintf(s, args...)
+}
+
+// Own are the core's texts, for the tests.
+func Own() *Texts { return own }
+
+// In is the table of a language (nil: none), for the tests.
+func (t *Texts) In(code string) map[Key]string { return t.tables[code] }
 
 var current atomic.Pointer[string]
 
@@ -232,31 +223,21 @@ func Code() string {
 	return "en"
 }
 
-// T is the text for k in the language in use (English where it has none),
-// with args put in as fmt does.
-func T(k Key, args ...any) string {
-	s := tables[Code()][k]
-	if s == "" {
-		s = en[k]
-	}
-	if len(args) == 0 {
-		return s
-	}
-	return fmt.Sprintf(s, args...)
-}
+// T is the core's text for k, as Texts.T.
+func T(k Key, args ...any) string { return own.T(k, args...) }
 
 // En is the text for k in English, as T does it: for the log.
 func En(k Key, args ...any) string {
 	if len(args) == 0 {
-		return en[k]
+		return own.tables["en"][k]
 	}
-	return fmt.Sprintf(en[k], args...)
+	return fmt.Sprintf(own.tables["en"][k], args...)
 }
 
 // Supported lists the language codes Say speaks.
 func Supported() []string {
-	out := make([]string, 0, len(tables))
-	for c := range tables {
+	out := make([]string, 0, len(own.tables))
+	for c := range own.tables {
 		out = append(out, c)
 	}
 	sort.Strings(out)
@@ -284,7 +265,7 @@ func Match(tag string) (code string, ok bool) {
 	case "no", "nn":
 		base = "nb"
 	}
-	if _, ok := tables[base]; ok {
+	if _, ok := own.tables[base]; ok {
 		return base, true
 	}
 	return "", false
@@ -299,12 +280,9 @@ func Set(tag string) bool {
 	return ok
 }
 
-// Init picks the language: the one -lang names among args, else the first
-// of the system's preferred languages that Say speaks, else English.
-func Init(args []string) {
-	if tag, given := flagValue(args); given && Set(tag) {
-		return
-	}
+// UseSystem picks the first of the system's preferred languages that Say
+// speaks, else leaves English.
+func UseSystem() {
 	tags, _ := locale.GetLocales()
 	if len(tags) == 0 {
 		if t, err := locale.GetLocale(); err == nil {
@@ -316,25 +294,4 @@ func Init(args []string) {
 			return
 		}
 	}
-}
-
-// flagValue finds -lang (or --lang) among the arguments: -lang=xx or
-// -lang xx.
-func flagValue(args []string) (string, bool) {
-	for i, a := range args {
-		if a == "--" {
-			break
-		}
-		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if !strings.HasPrefix(a, "-") || name != "lang" {
-			continue
-		}
-		if hasValue {
-			return value, true
-		}
-		if i+1 < len(args) {
-			return args[i+1], true
-		}
-	}
-	return "", false
 }

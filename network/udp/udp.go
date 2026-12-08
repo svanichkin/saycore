@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/svanichkin/saycore/core/callstate"
-	"github.com/svanichkin/saycore/core/caption"
 	"github.com/svanichkin/saycore/core/chat"
 	"github.com/svanichkin/saycore/core/screen"
 	"github.com/svanichkin/saycore/lang"
@@ -506,8 +505,8 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 					if tv == nil {
 						continue
 					}
-					caption.NoteReceived() // the figure under the peer's view, every screen's
-					screen.TellRemote(tv)  // those watching the peer apart (api.WatchPeer)
+					callstate.NoteRxVideoFrame() // the figure under the peer's view, every screen's
+					screen.TellRemote(tv)        // those watching the peer apart (api.WatchPeer)
 					if sc := screen.Get(); sc.SetRemote(tv) {
 						sc.Redraw()
 					}

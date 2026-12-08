@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"github.com/svanichkin/saycore/core/chat"
-	"github.com/svanichkin/saycore/lang"
 	"github.com/svanichkin/saycore/network/tcp"
 )
 
@@ -78,14 +77,3 @@ func SetDownloads(dir string) { tcp.SetDownloads(dir) }
 
 // ChatConnected reports whether there is a peer to write to.
 func ChatConnected() bool { return chat.Connected() }
-
-// ChatPlaceholder is what the empty line to type in reads ("Message").
-func ChatPlaceholder() string { return lang.T(lang.ChatMessage) }
-
-// ChatAttachSign is the sign before the chat's line that sends a file.
-const ChatAttachSign = chat.Attach
-
-// ChatAttachPhoto and ChatAttachFile are the attaching menu's items: a
-// photo or a video from the library, a file.
-func ChatAttachPhoto() string { return lang.T(lang.ChatAttachPhoto) }
-func ChatAttachFile() string  { return lang.T(lang.ChatAttachFile) }
