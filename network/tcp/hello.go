@@ -5,6 +5,7 @@ import (
 	"github.com/svanichkin/saycore/core/chat"
 	"github.com/svanichkin/saycore/mediactrl"
 	"log"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,11 +77,17 @@ import (
 //	   caller says so (video=0 in HELLO), and both sides' cameras start
 //	   off, either turned on later; a peer of 19 ignores all three, goes on
 //	   sending and starts its camera, so 19 is still talked to
+//	21 services (service.go, package gate, docs/services.md): a caller says
+//	   what it asks a service for (dial= in HELLO), a service says what it
+//	   is (svc= in RING, OK and DECLINED; a refusal's code= and reason=),
+//	   and frame 0x14 carries the service's messages both ways (the call's
+//	   state; digits, hold); a peer of 19 or 20 ignores all three, so 19 is
+//	   still talked to
 //
 // Peers from MinProtocolVersion on are accepted: the video formats of
 // older ones are gone.
 const (
-	ProtocolVersion    = 20
+	ProtocolVersion    = 21
 	MinProtocolVersion = 19
 )
 
@@ -106,6 +113,14 @@ type PeerInfo struct {
 	Ghost bool
 	// Voice: the peer calls without video ("video=0"): a voice call.
 	Voice bool
+	// Service: the peer is a service of this kind ("svc=phone"), not a
+	// person (protocol 21, service.go).
+	Service string
+	// Dial: what the caller asks a service for ("dial=", a phone number).
+	Dial string
+	// Code and Reason: why a service refused the call (its DECLINED).
+	Code   int
+	Reason string
 }
 
 var localInfo struct {
@@ -248,6 +263,9 @@ func helloFields() string {
 	if CallVoice() {
 		f += " video=0"
 	}
+	if d := CallDial(); d != "" {
+		f += " dial=" + url.PathEscape(d)
+	}
 	return f
 }
 
@@ -286,6 +304,23 @@ func parseHello(rest string) PeerInfo {
 			info.Ghost = v == "1"
 		case "video":
 			info.Voice = v == "0"
+		case "svc", "dial", "reason":
+			u, err := url.PathUnescape(v)
+			if err != nil {
+				continue
+			}
+			switch k {
+			case "svc":
+				info.Service = u
+			case "dial":
+				info.Dial = u
+			default:
+				info.Reason = u
+			}
+		case "code":
+			if n, err := strconv.Atoi(v); err == nil {
+				info.Code = n
+			}
 		}
 	}
 	return info

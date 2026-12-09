@@ -151,6 +151,8 @@ func serveControlFrames(br *bufio.Reader, s controlSession) {
 			handleChatFrame(s.conn, t, payload, s.incoming)
 		case frameVideoCtl:
 			callstate.NotePeerVideoCtl(payload)
+		case frameService:
+			deliverService(payload)
 		case frameHear:
 			if len(payload) == 1 {
 				callstate.SetPeerHears(payload[0] == 1)

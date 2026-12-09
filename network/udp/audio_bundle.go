@@ -1,13 +1,13 @@
 package udp
 
 import (
-	"encoding/binary"
-	"errors"
 	"sync"
 	"time"
+
+	"github.com/svanichkin/saycore/network/datagram"
 )
 
-// Voice bundles (protocol 4). Over Yggdrasil every datagram costs about 300
+// Voice bundles (protocol 4; the format: package datagram). Over Yggdrasil every datagram costs about 300
 // bytes on the wire whatever it carries, and a 20 ms speech frame is ~13
 // bytes: one frame per datagram spent 95% of the voice traffic on headers.
 // Consecutive frames now share a datagram. Its payload, after the media
@@ -31,55 +31,14 @@ const (
 	// a frame later, a few ms either way. 30 ms for 2 frames.
 	audioBundleWait = ((audioBundleFrames-1)*audioFrameMillis + audioFrameMillis/2) * time.Millisecond
 	// audioBundleMax is the most frames a receiver accepts in one datagram.
-	audioBundleMax = 8
+	audioBundleMax = datagram.BundleMax
 )
 
 // appendAudioBundle appends the bundle payload of frames (at least one).
-func appendAudioBundle(dst []byte, frames [][]byte) []byte {
-	dst = append(dst, byte(len(frames)))
-	for _, f := range frames[:len(frames)-1] {
-		dst = binary.AppendUvarint(dst, uint64(len(f)))
-	}
-	for _, f := range frames {
-		dst = append(dst, f...)
-	}
-	return dst
-}
-
-var errAudioBundle = errors.New("malformed voice bundle")
+func appendAudioBundle(dst []byte, frames [][]byte) []byte { return datagram.AppendBundle(dst, frames) }
 
 // splitAudioBundle returns the frames of a bundle payload. They alias p.
-func splitAudioBundle(p []byte) ([][]byte, error) {
-	if len(p) < 2 {
-		return nil, errAudioBundle
-	}
-	count := int(p[0])
-	if count < 1 || count > audioBundleMax {
-		return nil, errAudioBundle
-	}
-	p = p[1:]
-	var lens [audioBundleMax]int
-	for k := 0; k < count-1; k++ {
-		n, w := binary.Uvarint(p)
-		if w <= 0 || n == 0 || n > uint64(len(p)) {
-			return nil, errAudioBundle
-		}
-		lens[k] = int(n)
-		p = p[w:]
-	}
-	frames := make([][]byte, 0, count)
-	for k := 0; k < count-1; k++ {
-		if lens[k] >= len(p) { // the last frame needs at least a byte too
-			return nil, errAudioBundle
-		}
-		frames = append(frames, p[:lens[k]])
-		p = p[lens[k]:]
-	}
-	if len(p) == 0 {
-		return nil, errAudioBundle
-	}
-	return append(frames, p), nil
-}
+func splitAudioBundle(p []byte) ([][]byte, error) { return datagram.SplitBundle(p) }
 
 // audioBundler gathers consecutive encoded frames into bundles.
 type audioBundler struct {
@@ -169,50 +128,18 @@ func (m *voiceMux) takeFrames() (first uint16, frames [][]byte, ok bool) {
 //	       big endian), the bundle's length (uvarint), the bundle (as in a
 //	       voice datagram)
 //	video  the rest: the encoded frame
-const (
-	videoFlagsBytes = 1
-	videoFlagVoice  = 1
-)
+const videoFlagsBytes = datagram.FlagsBytes
 
 // appendVideoHead appends a video datagram's seq, flags and voice part.
 func appendVideoHead(dst []byte, seq byte, voiceFirst uint16, voice [][]byte) []byte {
-	if len(voice) == 0 {
-		return append(dst, seq, 0)
-	}
-	dst = append(dst, seq, videoFlagVoice, byte(voiceFirst>>8), byte(voiceFirst))
-	bundle := appendAudioBundle(nil, voice)
-	dst = binary.AppendUvarint(dst, uint64(len(bundle)))
-	return append(dst, bundle...)
+	return datagram.AppendVideoHead(dst, seq, voiceFirst, voice)
 }
-
-var errVideoHead = errors.New("malformed video datagram")
 
 // splitVideoHead parses what follows a video datagram's media header: the
 // frame counter, the voice frames it carries (if any) and the video payload.
 // Everything returned aliases p.
 func splitVideoHead(p []byte) (seq byte, voiceFirst uint16, voice [][]byte, video []byte, err error) {
-	if len(p) < 1+videoFlagsBytes {
-		return 0, 0, nil, nil, errVideoHead
-	}
-	seq, flags, p := p[0], p[1], p[2:]
-	if flags&^videoFlagVoice != 0 {
-		return 0, 0, nil, nil, errVideoHead
-	}
-	if flags&videoFlagVoice != 0 {
-		if len(p) < 2 {
-			return 0, 0, nil, nil, errVideoHead
-		}
-		voiceFirst, p = uint16(p[0])<<8|uint16(p[1]), p[2:]
-		n, w := binary.Uvarint(p)
-		if w <= 0 || n > uint64(len(p)-w) {
-			return 0, 0, nil, nil, errVideoHead
-		}
-		if voice, err = splitAudioBundle(p[w : w+int(n)]); err != nil {
-			return 0, 0, nil, nil, err
-		}
-		p = p[w+int(n):]
-	}
-	return seq, voiceFirst & mediaIndexMask, voice, p, nil
+	return datagram.SplitVideoHead(p)
 }
 
 // due returns the pending bundle if it has waited long enough.

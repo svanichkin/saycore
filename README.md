@@ -36,7 +36,8 @@ Anything else can be too.
 | --- | --- |
 | `api` | The one door: settings, start, calls, the menu, chat, video, colours. Plain types, so `gomobile` binds it as is. |
 | `core/...` | Calls, the menu's model, chat, call state, the screen's contract. |
-| `network/...` | The node, the transport, the handshake and control (`tcp`), the media (`udp`), the push relay. |
+| `network/...` | The node, the transport, the handshake and control (`tcp`), the media (`udp`) and its datagrams' format (`datagram`), the push relay. |
+| `gate` | The service side of a call: a program that answers Say calls (a gateway to the phone network, a voice menu). No devices, no cgo. |
 | `codec` | The video frames: cells and pixels. |
 | `device` | Camera, microphone, speaker. |
 | `contacts` | The address book. |
@@ -86,6 +87,22 @@ For phones it is bound with gomobile (or ebitenmobile):
 ```sh
 gomobile bind -tags nobignum -target ios ./api
 gomobile bind -tags nobignum -target android ./api
+```
+
+## Services
+
+A program can answer Say calls instead of a person: a gateway to the
+telephone network, say. The caller asks for something in its handshake (a
+number), the service accepts or refuses and tells it how the call goes;
+voice is Say's own. The protocol is [docs/services.md](docs/services.md);
+package `gate` is its service side in Go:
+
+```go
+srv, _ := gate.Listen(gate.Config{Network: node, Service: "phone", Codec: "amrnb"})
+for req := range srv.Requests() {
+	call, _ := req.Accept() // req.Caller: who, req.Dial: what
+	…                       // call.Voice(), call.Send(frame), call.SetState(…)
+}
 ```
 
 ## Building

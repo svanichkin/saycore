@@ -20,6 +20,7 @@ import (
 	"github.com/svanichkin/saycore/ghost"
 	"github.com/svanichkin/saycore/logs"
 	"github.com/svanichkin/saycore/mediactrl"
+	"github.com/svanichkin/saycore/network/datagram"
 )
 
 var (
@@ -30,29 +31,29 @@ var (
 )
 
 const (
-	videoFPSUncapped      = 60 // limiter rate without -fps; cameras deliver at most ~30
-	mediaKindAudio   byte = 0
-	mediaKindVideo   byte = 1
+	videoFPSUncapped = 60 // limiter rate without -fps; cameras deliver at most ~30
+	mediaKindAudio   = datagram.KindVoice
+	mediaKindVideo   = datagram.KindVideo
 
 	// Datagram header is [kind:1 | timestamp high:7][timestamp low:8].
-	mediaHeaderBytes               = 2 // packed kind and 15-bit timestamp
-	mediaIndexBytes                = 2 // timestamp bytes in internal audio/video queues
-	mediaIndexMask          uint16 = 0x7fff
-	mediaIndexHalf          uint16 = 0x4000
-	mediaTickDuration              = 4 * time.Millisecond
-	mediaTickSamples               = 32  // 4 ms at the 8 kHz audio clock
-	audioFrameTicks                = 5   // 20 ms audio frame on a 4 ms common media timeline
-	audioLeadMaxFrames             = 32  // 640 ms, the largest lead (the fixed lead of v0.1.3)
-	audioQuietRMS                  = 300 // frames below this RMS count as silence when shrinking the lead
-	audioBufferMaxFrames           = 128 // queue capacity: 2.56 s
-	audioMaxConsecutivePLCs        = 32  // tolerate up to 640 ms of missing media before resync
-	audioDTXUpdateFrames           = 8   // AMR-NB sends a SID update at least every 8 frames in DTX
-	audioQueueMaxFrames            = 64  // 1.28 s of queued playback triggers a trim…
-	videoBaseStaleThreshold        = 250 * time.Millisecond
-	videoMaxStaleThreshold         = 3 * time.Second
-	videoMaxQueuedFrames           = 96                     // ~3 s at 30 fps
-	videoAudioClockStall           = 200 * time.Millisecond // audio clock considered stopped
-	videoMaxLeadTicks              = int32(videoMaxStaleThreshold / mediaTickDuration)
+	mediaHeaderBytes        = datagram.HeaderBytes // packed kind and 15-bit timestamp
+	mediaIndexBytes         = 2                    // timestamp bytes in internal audio/video queues
+	mediaIndexMask          = datagram.IndexMask
+	mediaIndexHalf          = datagram.IndexHalf
+	mediaTickDuration       = datagram.Tick
+	mediaTickSamples        = 32                  // 4 ms at the 8 kHz audio clock
+	audioFrameTicks         = datagram.FrameTicks // 20 ms audio frame on a 4 ms common media timeline
+	audioLeadMaxFrames      = 32                  // 640 ms, the largest lead (the fixed lead of v0.1.3)
+	audioQuietRMS           = 300                 // frames below this RMS count as silence when shrinking the lead
+	audioBufferMaxFrames    = 128                 // queue capacity: 2.56 s
+	audioMaxConsecutivePLCs = 32                  // tolerate up to 640 ms of missing media before resync
+	audioDTXUpdateFrames    = 8                   // AMR-NB sends a SID update at least every 8 frames in DTX
+	audioQueueMaxFrames     = 64                  // 1.28 s of queued playback triggers a trim…
+	videoBaseStaleThreshold = 250 * time.Millisecond
+	videoMaxStaleThreshold  = 3 * time.Second
+	videoMaxQueuedFrames    = 96                     // ~3 s at 30 fps
+	videoAudioClockStall    = 200 * time.Millisecond // audio clock considered stopped
+	videoMaxLeadTicks       = int32(videoMaxStaleThreshold / mediaTickDuration)
 )
 
 // Audio buffer settings, adjustable with -lead, -speaker-period and
@@ -214,42 +215,23 @@ func (l *sendErrorLog) report(kind string, err error) {
 // It wraps at 15 bits; modular deltas are unambiguous for differences shorter
 // than half the 131.072 second cycle.
 func mediaIndex(epoch, capturedAt time.Time) uint16 {
-	if capturedAt.IsZero() {
-		capturedAt = time.Now()
-	}
-	elapsed := capturedAt.Sub(epoch)
-	if elapsed <= 0 {
-		return 0
-	}
-	return uint16(elapsed/mediaTickDuration) & mediaIndexMask
+	return datagram.Index(epoch, capturedAt)
 }
 
 func encodeMediaHeader(kind byte, index uint16) [mediaHeaderBytes]byte {
-	return [mediaHeaderBytes]byte{
-		(kind&1)<<7 | byte((index&mediaIndexMask)>>8),
-		byte(index),
-	}
+	return datagram.Header(kind, index)
 }
 
 func decodeMediaHeader(header []byte) (kind byte, index uint16, ok bool) {
-	if len(header) < mediaHeaderBytes {
-		return 0, 0, false
-	}
-	kind = header[0] >> 7
-	index = (uint16(header[0]&0x7f)<<8 | uint16(header[1])) & mediaIndexMask
-	return kind, index, true
+	return datagram.ParseHeader(header)
 }
 
 func mediaIndexDelta(newer, older uint16) int32 {
-	delta := (newer - older) & mediaIndexMask
-	if delta >= mediaIndexHalf {
-		return int32(delta) - int32(mediaIndexMask+1)
-	}
-	return int32(delta)
+	return datagram.Delta(newer, older)
 }
 
 func advanceMediaIndex(index uint16, ticks int32) uint16 {
-	return uint16((int32(index) + ticks) & int32(mediaIndexMask))
+	return datagram.Advance(index, ticks)
 }
 
 // peerSizeWait is how long video waits for the peer to say what size it

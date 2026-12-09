@@ -82,7 +82,7 @@ func StartSignalClientTCP(ctx context.Context, localName string, peerAddr string
 	}
 	if strings.HasPrefix(line, declinedReply) {
 		conn.Close()
-		return nil, nil, nil, ErrDeclined
+		return nil, nil, nil, declined(line) // a service's says why
 	}
 	if rest, ok := strings.CutPrefix(line, incompatibleReply+" "); ok {
 		conn.Close()
@@ -99,6 +99,7 @@ func StartSignalClientTCP(ctx context.Context, localName string, peerAddr string
 		return nil, nil, nil, &IncompatibleError{Peer: peer}
 	}
 	logs.LogV("[p2p] connected: %s", strings.TrimSpace(line))
+	logService(peer)
 
 	// Wrap the TCP connection in a framedConn for safe framed writes.
 	fc := &framedConn{Conn: conn}
