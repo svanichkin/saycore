@@ -95,7 +95,11 @@ A program can answer Say calls instead of a person: a gateway to the
 telephone network, say. The caller asks for something in its handshake (a
 number), the service accepts or refuses and tells it how the call goes;
 voice is Say's own. The protocol is [docs/services.md](docs/services.md);
-package `gate` is its service side in Go:
+package `gate` is its service side in Go. A service that charges keeps an
+account per caller address (protocol 22, package `network/account`): the app
+asks for the balance, tops it up with a proof of payment of any method the
+service takes (an App Store receipt, a Google Play token, a crypto transfer)
+or asks where to pay; the service checks the proofs itself (`gate.Accounts`).
 
 ```go
 srv, _ := gate.Listen(gate.Config{Network: node, Service: "phone", Codec: "amrnb"})

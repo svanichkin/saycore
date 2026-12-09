@@ -6,9 +6,9 @@ another network. A Say user calls the service like any contact and says what
 they want (for a phone gateway, the number); the service tells them how it
 goes and talks to them in Say's own voice.
 
-Services are part of Say's protocol from version 21. This page is the
-protocol; package `gate` of this module implements the service's side in Go
-(see the end).
+Services are part of Say's protocol from version 21, and their accounts
+from 22. This page is the protocol; package `gate` of this module implements
+the service's side in Go (see the end).
 
 ## In short
 
@@ -21,6 +21,9 @@ protocol; package `gate` of this module implements the service's side in Go
   with a reason; after the answer, short text messages (frame `0x14`) carry
   the call's state one way and keys and hold the other.
 - Voice is Say's: AMR-NB in 20 ms frames over UDP. A service sends no video.
+- A service that charges keeps an account for each caller address: balance,
+  top-ups, where to pay. Any payment method fits: the service checks its own
+  proofs (an App Store receipt, a Google Play token, a crypto transfer).
 
 ## The connection
 
@@ -122,6 +125,65 @@ From the caller to the service:
 | `DTMF d=12#` | keys pressed: `0-9 * # A-D` |
 | `HOLD on=1` | hold the far end; `on=0` resumes it |
 
+## Accounts and payments
+
+A service that charges for calls keeps an account for every caller, by the
+caller's address. Protocol 22 lets the caller's app see and fill it. Each
+request is a TCP connection of its own to the service's port: the app sends
+one line in place of `HELLO`, the service answers one line and closes. Lines
+are at most 64 KiB; values are percent-encoded; empty fields are left out.
+
+```
+ACCOUNT INFO proto=22
+ACCOUNT OK balance=42 methods=apple,google,ton unit=min
+
+ACCOUNT TOPUP method=apple proof=eyJhbGciOiJFUzI1NiIs… proto=22
+ACCOUNT OK added=60 balance=102 methods=apple,google,ton unit=min
+
+ACCOUNT DEPOSIT method=ton proto=22
+ACCOUNT OK memo=3f2a…-8c41… method=ton note=1%20TON%20%3D%2030%20min to=UQB…
+           uri=ton://transfer/UQB…?text=3f2a…
+
+ACCOUNT ERR code=409 reason=already%20counted
+```
+
+| Request | Fields | Answer |
+| --- | --- | --- |
+| `INFO` | — | `balance=`, `unit=` (what it counts: `min`, `USD-cent`…), `methods=` (the methods taken, comma-separated) |
+| `TOPUP` | `method=`, `proof=` | the payment credited: `added=` and the new balance |
+| `DEPOSIT` | `method=` | how to pay: `to=` (address, account), `memo=` (what the payment must carry), `uri=` (a payment link for a wallet or a QR code), `note=` (rate, minimum) |
+
+Every request carries `proto=22`. A refusal is `ACCOUNT ERR code= reason=`:
+400 malformed, 402 payment not valid, 404 unknown method, 409 already
+counted, 501 no accounts kept, 500 the service's own trouble.
+
+**Methods are the service's.** A method is a name the service and the app
+agree on, and its proof is whatever that method gives the app, passed
+through as is. The protocol does not know them; for example:
+
+| Method | Proof | The service checks |
+| --- | --- | --- |
+| `apple` | the transaction's JWS (StoreKit 2 `jwsRepresentation`) | Apple's signature chain, the bundle and product, `appAccountToken` |
+| `google` | the purchase token (Play Billing) | the purchase with the Google Play Developer API, `obfuscatedAccountId` |
+| `ton`, `btc`… | none: `DEPOSIT` says where to pay, the service watches the chain | the payment's comment or address |
+
+**Whose payment it is.** A proof could be sent by someone else, so every
+payment carries the payer's **account token**, a UUID made from the
+caller's address: `account.Token(address)`, SHA-256 of
+`say-account-v1 <address>`, as a version 8 UUID. The app puts it where the
+method allows (Apple's `appAccountToken`, Google's `obfuscatedAccountId`, a
+transfer's comment); the service credits a payment only to the caller whose
+token it carries, and each payment only once.
+
+**In a call.** A call the caller cannot pay for is refused with
+`DECLINED … code=402`. A service may add `balance=` and `unit=` to its
+`STATE` messages, and ends a call whose money runs out with
+`STATE s=ended code=402`.
+
+App stores have rules about selling within apps: inside an iPhone app,
+call time is sold through Apple's in-app purchases, inside a Google Play
+app through Play Billing; other methods are for other ways in.
+
 ## Voice
 
 Voice is AMR-NB, as in every Say call:
@@ -173,6 +235,9 @@ with the reason first.
 
 ## Compatibility
 
+A service of protocol 21 closes an account request without an answer:
+the app takes it for a service that keeps no accounts.
+
 A Say of protocol 19 or 20 calling a service sends no `dial=` and is
 refused with code 400. It ignores `svc=`, `code=`, `reason=` and frame
 `0x14`, so it would show a refusal as a plain decline. A service must not
@@ -221,6 +286,11 @@ func serve(call *gate.Call) {
 	// at the end: call.SetState(gate.Ended, code, reason); call.Hangup()
 }
 ```
+
+A service that charges gives `gate.Config.Accounts`, an implementation of
+`gate.Accounts` (`Info`, `TopUp`, `Deposit`; a `*gate.Refusal` says no with a
+code). The app's side is `account.Ask(dial, account.Request(account.TopUp,
+"method", "apple", "proof", jws), timeout)`.
 
 `gate` needs no camera, microphone or speaker and builds without cgo.
 

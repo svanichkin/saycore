@@ -3,6 +3,7 @@ package gate
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -111,7 +112,7 @@ func TestPresence(t *testing.T) {
 	c := dial(t, nw, "PING\n")
 	c.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	l, err := c.br.ReadString('\n')
-	if err != nil || l != "PONG test-gw 21\n" {
+	if err != nil || l != fmt.Sprintf("PONG test-gw %d\n", tcp.ProtocolVersion) {
 		t.Fatalf("presence %q %v", l, err)
 	}
 }

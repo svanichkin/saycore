@@ -2,6 +2,7 @@ package tcp
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -56,7 +57,7 @@ func TestServiceHandshake(t *testing.T) {
 }
 
 func TestPresenceAndPong(t *testing.T) {
-	if r := PresenceReply("PING\n", "sipway 1"); r != "PONG sipway_1 21\n" {
+	if r := PresenceReply("PING\n", "sipway 1"); r != fmt.Sprintf("PONG sipway_1 %d\n", ProtocolVersion) {
 		t.Fatalf("presence reply %q", r)
 	}
 	if r := PresenceReply("HELLO x\n", "gw"); r != "" {

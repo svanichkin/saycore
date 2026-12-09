@@ -17,6 +17,11 @@
 //		call.Send(frame)                 // ours, one 20 ms frame a call
 //	}
 //
+// A service that charges for calls keeps accounts (Config.Accounts): a
+// caller asks for its balance, pays (by any method the service takes, its
+// proof checked by the service) and asks where to pay, each a short request
+// of its own (protocol 22, package network/account).
+//
 // The protocol is described in docs/services.md.
 package gate
 
@@ -33,6 +38,7 @@ import (
 	"time"
 
 	"github.com/svanichkin/saycore/network"
+	"github.com/svanichkin/saycore/network/account"
 	"github.com/svanichkin/saycore/network/tcp"
 )
 
@@ -56,6 +62,9 @@ type Config struct {
 	Codec string
 	// Card, if any, is a vCard sent to callers after the answer.
 	Card []byte
+	// Accounts, if any, keeps the callers' accounts: balances and payments
+	// (account requests, protocol 22). nil: none kept.
+	Accounts Accounts
 	// DecideTimeout rejects a request neither accepted nor rejected in
 	// time; 0 is 20 s (a caller waits 30 s).
 	DecideTimeout time.Duration
@@ -230,7 +239,7 @@ func (s *Server) refuse(conn net.Conn, code int, reason string) {
 func (s *Server) handshake(conn net.Conn) {
 	br := bufio.NewReader(conn)
 	conn.SetDeadline(time.Now().Add(handshakeTimeout))
-	first, err := br.ReadString('\n')
+	first, err := account.ReadLine(br)
 	if err != nil {
 		conn.Close()
 		return
@@ -240,8 +249,12 @@ func (s *Server) handshake(conn net.Conn) {
 		conn.Close()
 		return
 	}
-	verb, peer := tcp.ParseHandshake(first)
 	caller := host(conn.RemoteAddr())
+	if account.IsAccount(first) {
+		s.serveAccount(conn, caller, first)
+		return
+	}
+	verb, peer := tcp.ParseHandshake(first)
 	log := s.log.With("caller", caller)
 	if verb != "HELLO" {
 		log.Info("gate: not a call", "line", strings.TrimSpace(first))

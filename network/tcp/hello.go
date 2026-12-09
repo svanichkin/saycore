@@ -83,11 +83,17 @@ import (
 //	   and frame 0x14 carries the service's messages both ways (the call's
 //	   state; digits, hold); a peer of 19 or 20 ignores all three, so 19 is
 //	   still talked to
+//	22 accounts (network/account): a line "ACCOUNT …" in place of HELLO
+//	   asks a service for the caller's balance, credits a payment it proves
+//	   or asks where to pay, answered by one line; a call refused for want
+//	   of money is DECLINED code=402, and a service's STATE may carry
+//	   balance= and unit=; a service of 21 closes an account request
+//	   unanswered, and calls go as in 21
 //
 // Peers from MinProtocolVersion on are accepted: the video formats of
 // older ones are gone.
 const (
-	ProtocolVersion    = 21
+	ProtocolVersion    = 22
 	MinProtocolVersion = 19
 )
 
