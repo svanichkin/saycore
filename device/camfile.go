@@ -71,11 +71,15 @@ func startFileCamera(ctx context.Context, path string) (<-chan gocam.Frame, erro
 			}
 			f, err := r.next()
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				// Again from the start: a loop.
+				// Again from the start: a loop (the file gone: the camera
+				// ends, the reader already closed).
 				r.close()
-				if r, err = open(); err != nil {
+				again, err := open()
+				if err != nil {
+					r = noFrames{}
 					return
 				}
+				r = again
 				if f, err = r.next(); err != nil {
 					return
 				}
@@ -91,6 +95,11 @@ func startFileCamera(ctx context.Context, path string) (<-chan gocam.Frame, erro
 	}()
 	return out, nil
 }
+
+// noFrames is no reader: closing it closes nothing.
+type noFrames struct{ frameReader }
+
+func (noFrames) close() {}
 
 type frameReader interface {
 	next() (gocam.Frame, error)

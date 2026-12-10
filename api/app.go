@@ -81,7 +81,7 @@ func appOnline() {
 	}
 	a.SetRelayDial(t.DialTCP)
 	a.SetNetCheck(func(ctx context.Context) error { return t.WaitReady(ctx, 10*time.Second) }) // the diagnostics
-	tcp.SetCards(a.Store().MyCard, func(host string, card []byte) { a.Store().Received(host, card) })
+	tcp.SetCards(a.Store().MyCard, a.TakeCard)
 	go func() {
 		// Asked once the node has found the network: before, every
 		// contact would look offline.

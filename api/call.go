@@ -104,29 +104,7 @@ func ListenOn(ev Events, port int) error {
 	callMu.Unlock()
 	// Say's calls (package core): the media, the call's links and ghost
 	// state; the app hears when the sound runs and when it ends.
-	c, err := core.NewCalls(t, port, viewSync(), core.MediaHooks{
-		Before: func(peerHost string) {
-			if a, err := TheApp(); err == nil {
-				a.Noted(peerHost) // the person's device reached last
-			}
-			notePeer(peerHost)
-			if ev := currentEvents(); ev != nil {
-				ev.CallStarting(peerHost)
-			}
-		},
-		Started: func(peerHost string, done <-chan struct{}) {
-			noteDial(nil)
-			if ev := currentEvents(); ev != nil {
-				ev.CallStarted(peerHost)
-			}
-			go func() {
-				<-done
-				if ev := currentEvents(); ev != nil {
-					ev.CallEnded(peerHost)
-				}
-			}()
-		},
-	})
+	c, err := core.NewCalls(t, port, viewSync(), core.MediaHooks{Before: callBefore, Started: callStarted})
 	if err != nil {
 		return fmt.Errorf("say: %w", err)
 	}
@@ -142,6 +120,32 @@ func ListenOn(ev Events, port int) error {
 		return fmt.Errorf("%w: %w", ErrCallsOutOnly, err)
 	}
 	return nil
+}
+
+// callBefore: a call with peerHost is about to begin (its media not yet
+// running).
+func callBefore(peerHost string) {
+	if a, err := TheApp(); err == nil {
+		a.Noted(peerHost) // the person's device reached last
+	}
+	notePeer(peerHost)
+	if ev := currentEvents(); ev != nil {
+		ev.CallStarting(peerHost)
+	}
+}
+
+// callStarted: the call's sound runs, until done.
+func callStarted(peerHost string, done <-chan struct{}) {
+	noteDial(nil)
+	if ev := currentEvents(); ev != nil {
+		ev.CallStarted(peerHost)
+	}
+	go func() {
+		<-done
+		if ev := currentEvents(); ev != nil {
+			ev.CallEnded(peerHost)
+		}
+	}()
 }
 
 // Answer answers the ringing call (yes: take it, in ghost mode or not; no:

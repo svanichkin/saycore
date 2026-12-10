@@ -19,8 +19,14 @@ var fixed atomic.Pointer[string]
 
 // FixFolder makes dir the only folder of cards: no other is chosen (the
 // system's book still may be), and one chosen before is not used (a
-// phone's app moves its own folder between installs).
-func FixFolder(dir string) { fixed.Store(&dir) }
+// phone's app moves its own folder between installs). "": any again.
+func FixFolder(dir string) {
+	if dir == "" {
+		fixed.Store(nil)
+		return
+	}
+	fixed.Store(&dir)
+}
 
 // FolderFixed reports whether the folder of cards is the app's own.
 func FolderFixed() bool { return fixed.Load() != nil }

@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -65,22 +66,58 @@ func TestFindCharDataBlockMatchesReference(t *testing.T) {
 	}
 }
 
-// referenceCells computes the encoder's cells the way it did before: a
-// getPixel closure over the scaled, cropped source and a map lookup.
+// referenceCells computes the encoder's cells the plain way: a getPixel
+// closure over the scaled, cropped source and a map lookup. A frame larger
+// than the cells' pixels (BoxScale) gives each of them the mean of the
+// camera's pixels it covers, rounded, summed one pixel at a time; a
+// smaller one, the camera's pixel it falls on.
 func referenceCells(frame Frame, cols, rows int, bw bool) ([]byte, []paletteColor, []paletteColor) {
-	var e Encoder
-	_, _, _, w, h, _ := e.buildCellData(frame, cols, rows, bw) // fills e.xMap / e.yMap
-	xMap, yMap := e.xMap[:w], e.yMap[:h]
+	w, h := cols*4, rows*8
+	srcW, srcH := frame.Width, frame.Height
+	scale := math.Max(float64(w)/float64(srcW), float64(h)/float64(srcH))
+	scaledW, scaledH := max(1, int(float64(srcW)*scale)), max(1, int(float64(srcH)*scale))
+	xOffset, yOffset := max(0, (scaledW-w)/2), max(0, (scaledH-h)/2)
+	// The camera's columns and rows a cell pixel starts at (its first is
+	// its own when the frame is not larger).
+	colAt := func(x int) int { return min(srcW-1, (x+xOffset)*srcW/scaledW) }
+	rowAt := func(y int) int { return min(srcH-1, (y+yOffset)*srcH/scaledH) }
+	box := BoxScale && scale < 1 && (srcW/w+2)*(srcH/h+2) <= 266
 	getPixel := func(x, y int) uint32 {
-		off := (yMap[y]*frame.Width + xMap[x]) * 3
-		if off < 0 || off+2 >= len(frame.Data) {
-			return 0
+		var px [3]int
+		if !box {
+			off := (rowAt(y)*srcW + colAt(x)) * 3
+			px = [3]int{int(frame.Data[off]), int(frame.Data[off+1]), int(frame.Data[off+2])}
+		} else {
+			// Its pixels: from where it starts to where the next starts
+			// (the last to the crop's edge), at least one each way.
+			x0, y0 := colAt(x), rowAt(y)
+			x1 := colAt(x + 1)
+			if x == w-1 {
+				x1 = min(srcW, (w+xOffset)*srcW/scaledW)
+			}
+			y1 := rowAt(y + 1)
+			if y == h-1 {
+				y1 = min(srcH, (h+yOffset)*srcH/scaledH)
+			}
+			x1, y1 = max(x1, x0+1), max(y1, y0+1)
+			var sum [3]int
+			for sy := y0; sy < y1; sy++ {
+				for sx := x0; sx < x1; sx++ {
+					off := (sy*srcW + sx) * 3
+					for c := range 3 {
+						sum[c] += int(frame.Data[off+c])
+					}
+				}
+			}
+			n := (x1 - x0) * (y1 - y0)
+			for c := range 3 {
+				px[c] = (sum[c] + n/2) / n
+			}
 		}
-		cb, cr := frame.Data[off+1], frame.Data[off+2]
 		if bw {
-			cb, cr = 128, 128
+			px[1], px[2] = 128, 128
 		}
-		return uint32(frame.Data[off])<<16 | uint32(cb)<<8 | uint32(cr)
+		return uint32(px[0])<<16 | uint32(px[1])<<8 | uint32(px[2])
 	}
 	glyphMap := glyphIndexMap()
 	glyphs := make([]byte, cols*rows)

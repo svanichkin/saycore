@@ -41,17 +41,24 @@ const lanPassword = "say-lan-v1"
 // Off closes every such link. A node at rest has both off: it shows no one
 // its local or public address; a call turns them on for its time.
 func SetLinks(lan, direct bool) {
-	if err := ygg.SetLAN(lan, lanPassword); err != nil {
+	if err := setLAN(lan, lanPassword); err != nil {
 		log.Printf("[net] local network: %v", err)
 	}
 	ygg.SetDirect(direct)
 }
+
+// setLAN is ygg.SetLAN (a test's own fails).
+var setLAN = ygg.SetLAN
 
 // AllowDirect lets the peer at host have a direct link with us until undo
 // (the last undo closes it); other nodes are refused.
 func AllowDirect(host string) (undo func()) {
 	return ygg.AllowDirect(host)
 }
+
+// newNode starts the node with the settings at cfgPath (ygg.New: its peers
+// on the internet); a test starts its own.
+var newNode = ygg.New
 
 func newYggTransport(verbose bool, cfgPath string) (Transport, error) {
 	t := &yggTransport{
@@ -73,15 +80,9 @@ func newYggTransport(verbose bool, cfgPath string) (Transport, error) {
 	// and route through us.
 	_ = ygg.SetLAN(false, lanPassword)
 	ygg.SetDirect(false)
-	ygg.SetConnectivityHandler(func(connected bool) {
-		if connected {
-			t.readyOnce.Do(func() {
-				close(t.readyCh)
-			})
-		}
-	})
+	ygg.SetConnectivityHandler(t.connected)
 
-	node, err := ygg.New(cfgPath)
+	node, err := newNode(cfgPath)
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +90,13 @@ func newYggTransport(verbose bool, cfgPath string) (Transport, error) {
 	t.node = node
 	t.addr = node.Core.Address().String()
 	return t, nil
+}
+
+// connected: the node is in the network (once: ready for good).
+func (t *yggTransport) connected(ok bool) {
+	if ok {
+		t.readyOnce.Do(func() { close(t.readyCh) })
+	}
 }
 
 func (t *yggTransport) Kind() TransportKind {
@@ -114,26 +122,51 @@ func (t *yggTransport) WaitReady(ctx context.Context, timeout time.Duration) err
 }
 
 func (t *yggTransport) ListenTCP(port int) (net.Listener, error) {
-	return ygg.ListenTCP(port)
+	return t.node.ListenTCP(port)
 }
 
 func (t *yggTransport) ListenUDP(port int) (net.PacketConn, error) {
-	pc, err := ygg.ListenUDP(port)
-	if err == nil && t.node != nil && t.node.Net != nil {
+	ns := t.node.Net // started with the node (ygg.New)
+	if ns == nil {
+		return nil, fmt.Errorf("ygg: netstack not started")
+	}
+	pc, err := ns.ListenUDP(port)
+	if err == nil {
 		// The netstack exists once a socket is open.
-		st := t.node.Net.Stack
 		t.statsOnce.Do(func() {
-			go logNetstackDrops(st, t.statsStop)
-			go watchPeers(t.node.Core, t.statsStop)
+			go logNetstackDrops(ns.Stack, every(time.Second, t.statsStop), t.statsStop)
+			go watchPeers(t.node.Core.GetPeers, every(peersEvery, t.statsStop), t.statsStop)
 		})
 	}
 	return pc, err
 }
 
+// every ticks each d until stop.
+func every(d time.Duration, stop <-chan struct{}) <-chan time.Time {
+	ticks := make(chan time.Time)
+	go func() {
+		tick := time.NewTicker(d)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case now := <-tick.C:
+				select {
+				case ticks <- now:
+				case <-stop:
+					return
+				}
+			}
+		}
+	}()
+	return ticks
+}
+
 // logNetstackDrops logs packets the in-process netstack itself dropped, so
 // local overload can be told apart from loss on the Yggdrasil path: drops
-// as they happen, a summary every 10 s.
-func logNetstackDrops(st *stack.Stack, stop <-chan struct{}) {
+// as they happen (a tick a second), a summary every 10 ticks.
+func logNetstackDrops(st *stack.Stack, ticks <-chan time.Time, stop <-chan struct{}) {
 	if st == nil {
 		return
 	}
@@ -150,13 +183,11 @@ func logNetstackDrops(st *stack.Stack, stop <-chan struct{}) {
 		}
 	}
 	prev, sum := read(), read()
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
 	for n := 1; ; n++ {
 		select {
 		case <-stop:
 			return
-		case <-tick.C:
+		case <-ticks:
 		}
 		c := read()
 		if c.rxFull != prev.rxFull || c.txErr != prev.txErr || c.nicFull != prev.nicFull || c.ipErr != prev.ipErr {
@@ -173,11 +204,11 @@ func logNetstackDrops(st *stack.Stack, stop <-chan struct{}) {
 }
 
 func (t *yggTransport) DialTCP(host string, port int) (net.Conn, error) {
-	return ygg.DialTCP(host, port)
+	return t.node.DialTCP(host, port)
 }
 
 func (t *yggTransport) StartDirect(host string) func() {
-	return ygg.StartDirect(host)
+	return t.node.StartDirect(host)
 }
 
 func (t *yggTransport) Close() error {

@@ -40,7 +40,7 @@ func GhostKnobs() int { return len(ghost.Knobs) }
 // covers it in a call, made for a pane of cols x rows cells, as for a
 // screenshot; an error when no face is found in it.
 func GhostStill(fr codec.Frame, cols, rows int) (*codec.TextFrame, error) {
-	e := ghost.NewEyes()
+	e := newEyes()
 	var out []byte
 	shown := false
 	for i := range 12 { // found, and sure of: a second's frames
@@ -51,6 +51,15 @@ func GhostStill(fr codec.Frame, cols, rows int) (*codec.TextFrame, error) {
 	}
 	return udp.SelfView(codec.Frame{Data: out, Width: fr.Width, Height: fr.Height}, cols, rows, udp.NewSelfViewEncoder())
 }
+
+// eyes covers the eyes of the faces in a frame (ghost.Eyes).
+type eyes interface {
+	Frame(data []byte, w, h int, at time.Duration) ([]byte, bool)
+}
+
+// newEyes finds and covers the eyes (ghost.NewEyes); a test's own knows
+// where the face is.
+var newEyes = func() eyes { return ghost.NewEyes() }
 
 // SetGhostColour gives the colour ghost mode's cover is filled with when
 // "our colour" is chosen: the app's (nil: the core's own). Asked at each

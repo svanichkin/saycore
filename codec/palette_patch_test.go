@@ -29,12 +29,25 @@ func driftingFrames(n int) [][]byte {
 	return out
 }
 
+// frameType is a payload's frame type (frameTypeRefs added with numbers),
+// from its header: the compact one the encoder writes, or TEXT's.
 func frameType(t *testing.T, out []byte) byte {
 	t.Helper()
-	if len(out) <= len(PayloadMagic) || string(out[:len(PayloadMagic)]) != PayloadMagic {
+	if !isFrame(out) {
 		t.Fatalf("not a frame: % x", out[:min(len(out), 8)])
 	}
+	if out[0]&^compactHeaderBits == compactHeaderTag {
+		return out[0] & compactHeaderBits
+	}
 	return out[len(PayloadMagic)]
+}
+
+// isFrame reports whether out begins as a frame does (either header).
+func isFrame(out []byte) bool {
+	if len(out) >= 1 && out[0]&^compactHeaderBits == compactHeaderTag {
+		return true
+	}
+	return len(out) > len(PayloadMagic) && string(out[:len(PayloadMagic)]) == PayloadMagic
 }
 
 func TestPalettePatchesReproduceTheSentPicture(t *testing.T) {

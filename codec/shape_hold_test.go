@@ -49,12 +49,24 @@ func glyphChurn(t *testing.T, hold int) (perFrame float64, cells int) {
 	return float64(changes) / float64(frames), cols * rows
 }
 
+// The hold stops a still noisy picture's shimmer: alone it keeps the cells
+// as they were (a tenth of the changes at most); with the refresh
+// (HoldAge) a cell held so long is renewed, at most once in HoldAge frames.
 func TestShapeHoldStopsGlyphShimmer(t *testing.T) {
+	age := HoldAge
+	defer func() { HoldAge = age }()
+	HoldAge = 0
 	off, cells := glyphChurn(t, 0)
-	on, _ := glyphChurn(t, 10)
-	t.Logf("glyphs changing per frame on a still noisy picture (%d cells): %.0f without hold, %.0f with hold 10", cells, off, on)
-	if on > off/10 {
-		t.Fatalf("hold did not reduce shimmer enough: %.0f -> %.0f", off, on)
+	held, _ := glyphChurn(t, 10)
+	t.Logf("glyphs changing per frame on a still noisy picture (%d cells): %.0f without hold, %.0f with hold 10", cells, off, held)
+	if held > off/10 {
+		t.Fatalf("hold did not reduce shimmer enough: %.0f -> %.0f", off, held)
+	}
+	HoldAge = age
+	refreshed, _ := glyphChurn(t, 10)
+	t.Logf("with a held cell renewed after %d frames: %.0f", age, refreshed)
+	if age > 0 && refreshed > float64(cells)/float64(age) {
+		t.Fatalf("held cells renewed more often than once in %d frames: %.0f a frame of %d cells", age, refreshed, cells)
 	}
 }
 

@@ -14,11 +14,16 @@ import (
 	"github.com/yggdrasil-network/yggdrasil-go/src/core"
 )
 
-// watchPeers logs the node's peers as they change: added, up, down, gone,
-// with their latency and last error, and the root of the tree we are in
-// (it changes when the network reorganises, and routes with it). It also
-// logs when the clock jumps: the system slept or the process stalled.
-func watchPeers(c *core.Core, stop <-chan struct{}) {
+// peersEvery is how often the peers are looked at; a tick that took over
+// three of them is the clock jumping.
+const peersEvery = 2 * time.Second
+
+// watchPeers logs the node's peers (peers: core.Core.GetPeers) as they
+// change, at each tick: added, up, down, gone, with their latency and last
+// error, and the root of the tree we are in (it changes when the network
+// reorganises, and routes with it). It also logs when the clock jumps: the
+// system slept or the process stalled.
+func watchPeers(peers func() []core.PeerInfo, ticks <-chan time.Time, stop <-chan struct{}) {
 	type state struct {
 		up      bool
 		latency time.Duration
@@ -26,20 +31,18 @@ func watchPeers(c *core.Core, stop <-chan struct{}) {
 		root    string
 	}
 	prev := map[string]state{}
-	tick := time.NewTicker(2 * time.Second)
-	defer tick.Stop()
 	last := time.Now()
 	for {
 		select {
 		case <-stop:
 			return
-		case now := <-tick.C:
-			if jump := now.Sub(last); jump > 6*time.Second {
-				log.Printf("[clock] %v passed in a 2 s tick (the system slept or the process stalled)", jump.Round(time.Millisecond))
+		case now := <-ticks:
+			if jump := now.Sub(last); jump > 3*peersEvery {
+				log.Printf("[clock] %v passed in a %v tick (the system slept or the process stalled)", jump.Round(time.Millisecond), peersEvery)
 			}
 			last = now
 			cur := map[string]state{}
-			for _, p := range c.GetPeers() {
+			for _, p := range peers() {
 				s := state{up: p.Up, latency: p.Latency, root: short(p.Root)}
 				if p.LastError != nil {
 					s.err = p.LastError.Error()

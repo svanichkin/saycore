@@ -65,10 +65,12 @@ func (none) Start(context.Context)           {}
 
 var current atomic.Pointer[Screen]
 
-// Set makes s the screen calls are shown on.
+// Set makes s the screen calls are shown on (nil: none set again, Get's
+// one that shows nothing).
 func Set(s Screen) {
 	if s == nil {
-		s = none{}
+		current.Store(nil)
+		return
 	}
 	current.Store(&s)
 }

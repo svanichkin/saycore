@@ -168,7 +168,7 @@ func TestCorruptRangeCodedFrameIsRefused(t *testing.T) {
 	}
 	k := -1
 	for i, p := range payloads {
-		if string(p[:len(PayloadMagic)]) == PayloadMagic {
+		if isFrame(p) {
 			k = i
 		}
 	}

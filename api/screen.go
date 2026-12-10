@@ -37,11 +37,7 @@ func ViewChanged(cols, rows int) {
 		select {
 		case viewChanges <- ts:
 			return
-		default: // full: the oldest goes, the newest counts
-			select {
-			case <-viewChanges:
-			default:
-			}
+		case <-viewChanges: // full, or not: an older size goes, the newest counts
 		}
 	}
 }

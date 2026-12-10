@@ -89,3 +89,35 @@ func TestFileCameraFrames(t *testing.T) {
 		t.Fatal("IsCameraFile")
 	}
 }
+
+// The clip gone while it plays: at its end the camera stops, the program
+// goes on (it read no file and closed none twice).
+func TestFileCameraGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "clip.y4m")
+	w, h := 8, 4
+	data := []byte(fmt.Sprintf("YUV4MPEG2 W%d H%d F100:1 Ip A1:1 C420jpeg\nFRAME\n", w, h))
+	data = append(data, make([]byte, w*h*3/2)...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	src, err := startFileCamera(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	end := time.After(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-src:
+			if !ok {
+				return // stopped at the clip's end
+			}
+		case <-end:
+			t.Fatal("the camera went on with its clip gone")
+		}
+	}
+}

@@ -105,5 +105,9 @@ func (a *App) PersonAt(host string) (name, label string, p *contacts.Person) {
 	return name, label, p
 }
 
+// TakeCard takes the card host gave in a call among the pending ones (or
+// as the one it updates).
+func (a *App) TakeCard(host string, card []byte) { a.store.Received(host, card) }
+
 // Lookup is the address of a person (by name) for `say <name>`.
 func (a *App) Lookup(name string) (contacts.Device, bool) { return a.store.Lookup(name) }

@@ -34,11 +34,16 @@ var (
 // relayTimeout bounds a talk with the relay; RegisterPush tries again,
 // relayGap apart, for registerFor (a node just up may not have its way to
 // the relay yet).
-const (
-	relayTimeout = 20 * time.Second
-	relayGap     = 3 * time.Second
-	registerFor  = 2 * time.Minute
+const relayTimeout = 20 * time.Second
+
+var (
+	relayGap    = 3 * time.Second
+	registerFor = 2 * time.Minute
 )
+
+// setupTransport brings the node up (network.SetupTransport: on the
+// internet's peers); a test's own is on its machine.
+var setupTransport = network.SetupTransport
 
 // Start brings the Yggdrasil node up, its key where Configure said (a
 // phone's: Configure(PhoneSettings(dir, contactsDir)) first): the address
@@ -53,7 +58,7 @@ func Start() error {
 		mu.Unlock()
 		return nil
 	}
-	t, err := network.SetupTransport(network.TransportYggdrasil, s.Verbose, s.Key)
+	t, err := setupTransport(network.TransportYggdrasil, s.Verbose, s.Key)
 	if err != nil {
 		mu.Unlock()
 		return err

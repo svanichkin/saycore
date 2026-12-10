@@ -39,6 +39,7 @@ func TestVideoLossMeterCountsGapsAndFailures(t *testing.T) {
 // loss report must count them, or the sender never adapts to a path that
 // delivers video late.
 func TestVideoReceiverReportsLateFramesAsLoss(t *testing.T) {
+	cellVideo(t)
 	for _, tc := range []struct {
 		name     string
 		lagTicks int32 // how far behind the playback clock frames arrive
@@ -134,6 +135,7 @@ func TestVideoReceiverBurstsAreNotLoss(t *testing.T) {
 // A gap in the frame counter asks the peer for a keyframe, and asks again
 // only after videoKeyframeRetry while frames keep failing.
 func TestVideoReceiverRequestsKeyframeOnLoss(t *testing.T) {
+	cellVideo(t)
 	recoveryRequests()
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -198,6 +200,16 @@ func lowPacket(index uint16, seq byte, frame []byte) []byte {
 	return bandPacket(index, seq, 8, frame)
 }
 
+// cellVideo: the test's frames are Say's cells (codec.Encoder), not the
+// smooth coder's the receiver takes by default (videoSmooth): for the test,
+// the receiver takes cells.
+func cellVideo(t *testing.T) {
+	t.Helper()
+	was := videoSmooth
+	videoSmooth = false
+	t.Cleanup(func() { videoSmooth = was })
+}
+
 // bandPacket is lowPacket for a frame rows rows tall.
 func bandPacket(index uint16, seq byte, rows int, frame []byte) []byte {
 	videoBandRows = 0 // one band: the whole frame
@@ -224,6 +236,7 @@ func recoveryRequests() int {
 // holds it is shown, with no request; against one it never got, it asks to
 // recover.
 func TestVideoReceiverTreatsSilenceAsLoss(t *testing.T) {
+	cellVideo(t)
 	recoveryRequests()
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -279,6 +292,7 @@ func TestVideoReceiverTreatsSilenceAsLoss(t *testing.T) {
 // band: with a slot per band the queue held a fraction of a second, and
 // frames waiting a second for their sound were dropped as lost.
 func TestVideoBandsQueueAsOneFrame(t *testing.T) {
+	cellVideo(t)
 	defer func(rows int) { videoBandRows = rows }(videoBandRows)
 	videoBandRows = 1
 	const bands = 12

@@ -8,6 +8,7 @@ func TestLocalPeerDetection(t *testing.T) {
 		"tls://[fe80::1c2b:3aff:fe4d:5e6f%en0]:34567":          true, // unescaped zone
 		"tls://192.168.1.20:443":                               true,
 		"tcp://127.0.0.1:9000":                                 true,
+		"tcp://10.0.0.5%eth0:9000":                             true,  // a zone url.Parse refuses, no brackets
 		"tls://203.0.113.7:443":                                false, // a public peer
 		"quic://[2001:db8::1]:443":                             false,
 	} {
