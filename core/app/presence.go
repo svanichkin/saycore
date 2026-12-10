@@ -1,4 +1,4 @@
-package home
+package app
 
 import (
 	"context"
@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/svanichkin/saycore/contacts"
-	"github.com/svanichkin/saycore/core/menu"
 	"github.com/svanichkin/saycore/network/relay"
 	"github.com/svanichkin/saycore/network/tcp"
 )
@@ -151,7 +150,7 @@ func (a *App) noteAnswer(host string, ok bool) {
 	a.asked[host], a.online[host] = true, ok
 	a.mu.Unlock()
 	if news {
-		menu.Refresh()
+		a.changed()
 	}
 }
 
@@ -215,7 +214,7 @@ func (a *App) askPhones(self string, devs []contacts.Device) {
 			}
 		}
 		a.mu.Unlock()
-		menu.Refresh()
+		a.changed()
 	}()
 }
 
@@ -226,19 +225,19 @@ func (a *App) SetRelayDial(dial relay.DialFunc) {
 	a.mu.Unlock()
 }
 
-// deviceOnline reports whether the device's Say answered last time, or it
+// DeviceOnline reports whether the device's Say answered last time, or it
 // is a phone the relay wakes: green either way, and called.
-func (a *App) deviceOnline(host string) bool {
+func (a *App) DeviceOnline(host string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.online[host] || a.phones[host]
 }
 
-// deviceOffline reports whether the device was asked and did not answer,
+// DeviceOffline reports whether the device was asked and did not answer,
 // and is no phone to wake (the relay asked about it, if there is one): it
 // is not called. One neither online nor offline is still being asked, and
 // may be.
-func (a *App) deviceOffline(host string) bool {
+func (a *App) DeviceOffline(host string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.asked[host] && !a.online[host] && !a.phones[host] && (a.relayDial == nil || a.phonesTried[host])
@@ -323,9 +322,9 @@ func (a *App) notePhones(ph map[string]bool) (changed bool) {
 	return changed
 }
 
-// personOffline reports whether the person has devices (but this one) and
+// PersonOffline reports whether the person has devices (but this one) and
 // none of them is there.
-func (a *App) personOffline(p *contacts.Person, self string) bool {
+func (a *App) PersonOffline(p *contacts.Person, self string) bool {
 	if p == nil {
 		return false
 	}
@@ -334,7 +333,7 @@ func (a *App) personOffline(p *contacts.Person, self string) bool {
 		if d.Host == self {
 			continue
 		}
-		if !a.deviceOffline(d.Host) {
+		if !a.DeviceOffline(d.Host) {
 			return false
 		}
 		has = true
@@ -342,21 +341,21 @@ func (a *App) personOffline(p *contacts.Person, self string) bool {
 	return has
 }
 
-// personAsking reports whether the person has devices (but this one), none
+// PersonAsking reports whether the person has devices (but this one), none
 // online, and it is not known of all of them that they are not.
-func (a *App) personAsking(p *contacts.Person, self string) bool {
+func (a *App) PersonAsking(p *contacts.Person, self string) bool {
 	return p != nil && slices.ContainsFunc(p.Devices, func(d contacts.Device) bool { return d.Host != self }) &&
-		!a.personOnline(p, self) && !a.personOffline(p, self)
+		!a.PersonOnline(p, self) && !a.PersonOffline(p, self)
 }
 
-// personOnline reports whether any of the person's devices (but this one)
+// PersonOnline reports whether any of the person's devices (but this one)
 // answered last time.
-func (a *App) personOnline(p *contacts.Person, self string) bool {
+func (a *App) PersonOnline(p *contacts.Person, self string) bool {
 	if p == nil {
 		return false
 	}
 	for _, d := range p.Devices {
-		if d.Host != self && a.deviceOnline(d.Host) {
+		if d.Host != self && a.DeviceOnline(d.Host) {
 			return true
 		}
 	}

@@ -3,57 +3,71 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
+	"github.com/svanichkin/saycore/contacts"
+	"github.com/svanichkin/saycore/logs"
+	"github.com/svanichkin/saycore/mediactrl"
 	"sync"
 	"time"
 
 	"github.com/svanichkin/saycore/core"
-	"github.com/svanichkin/saycore/core/callmenu"
 	"github.com/svanichkin/saycore/core/callstate"
-	"github.com/svanichkin/saycore/core/menu"
 	"github.com/svanichkin/saycore/core/screen"
 	"github.com/svanichkin/saycore/network/tcp"
 )
 
-// A call's views: their menus (core/callmenu): a tap on our view opens ours (the
-// microphone, the camera, ghost mode, hanging up: x), a tap on the peer's
-// opens its (its sound, its video). The app draws them as it likes.
-
-// The call menus' keys (CallMenuDo, CallSwitchOn).
+// A call's switches: ours (the microphone, the camera, the call's ghost
+// mode) and the peer's as shown here (its sound played, its video shown);
+// an app shows them as it likes.
 const (
-	CallMic    = callmenu.Mic
-	CallCamera = callmenu.Camera
-	CallGhost  = callmenu.Ghost
-	CallHangUp = callmenu.HangUp
-	CallSound  = callmenu.Sound
-	CallVideo  = callmenu.Video
+	CallMic    = "mic"
+	CallCamera = "camera"
+	CallGhost  = "ghost"
+	CallHangUp = "hangup" // not a switch: hanging up (HangUp), the key an app may give it
+	CallSound  = "sound"
+	CallVideo  = "video"
 )
 
-func callMenu(peer bool) []menu.Item {
-	if peer {
-		return callmenu.Peer()
+// CallSwitchOn reports whether the switch key is on (false for one not a
+// switch).
+func CallSwitchOn(key string) bool {
+	switch key {
+	case CallMic:
+		return mediactrl.CaptureEnabled()
+	case CallCamera:
+		return mediactrl.VideoEnabled()
+	case CallGhost:
+		return tcp.CallGhost()
+	case CallSound:
+		return mediactrl.PlaybackEnabled()
+	case CallVideo:
+		return mediactrl.PeerVideoShown()
 	}
-	return callmenu.Self()
+	return false
 }
 
-// CallMenu is our view's menu (peer false) or the peer view's (JSON: an
-// array of Item: the switches, and hanging up, which closes).
-func CallMenu(peer bool) (string, error) {
-	col := callMenu(peer)
-	b, err := json.Marshal(itemsOf(col))
-	return string(b), err
-}
-
-// CallSwitchOn reports whether the switch key of a view's menu is on.
-func CallSwitchOn(key string) bool { return callmenu.On(key) }
-
-// CallMenuDo does the item key of either view's menu; CallMenu then tells
-// what it changed.
-func CallMenuDo(key string) error {
-	if !callmenu.Do(key) {
-		return fmt.Errorf("say: no %q in the call's menus", key)
+// TurnCallSwitch turns the switch key over; its state now (false for one
+// not a switch). Our camera turned off: our view loses the signal at once.
+func TurnCallSwitch(key string) bool {
+	var on bool
+	switch key {
+	case CallMic:
+		on = mediactrl.ToggleCapture()
+	case CallCamera:
+		if on = mediactrl.ToggleVideo(); !on {
+			screen.Get().ClearLocal()
+		}
+	case CallGhost:
+		core.ToggleCallGhost()
+		on = tcp.CallGhost()
+	case CallSound:
+		on = mediactrl.TogglePlayback()
+	case CallVideo:
+		on = mediactrl.TogglePeerVideo()
+	default:
+		return false
 	}
-	return nil
+	logs.LogV("[ui] %s on %v", key, on)
+	return on
 }
 
 // Figures are what a view's media runs at now, under the view or wherever
@@ -201,15 +215,10 @@ func CallPeer() (string, error) {
 		return "", nil
 	}
 	p := Peer{Host: host}
-	menuMu.Lock()
-	a := menuApp
-	menuMu.Unlock()
-	if a != nil {
-		var av *menu.Avatar
-		p.Name, p.Label, av = a.PersonAt(host)
-		if av != nil {
-			p.Avatar = &Avatar{UID: av.UID, Tag: av.Tag, Initials: av.Initials}
-		}
+	if a, err := TheApp(); err == nil {
+		var who *contacts.Person
+		p.Name, p.Label, who = a.PersonAt(host)
+		p.Avatar = AvatarOf(who)
 	}
 	b, err := json.Marshal(p)
 	return string(b), err

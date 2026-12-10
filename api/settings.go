@@ -57,7 +57,7 @@ type Settings struct {
 	NetSim    string
 	HoldDebug bool
 
-	// Menu is the menu's settings file (StartMenu), the settings'
+	// Menu is the settings' file (StartApp), the settings'
 	// switches (Local network, P2P) beside it (config.json:
 	// config-net.json); Contacts the folder of
 	// its cards ("": the one chosen in it, or the default), ContactsFixed
@@ -97,7 +97,7 @@ var (
 	settings   *Settings // Configure's, nil before
 )
 
-// Configure sets how the core runs (s), before Start and StartMenu: an unknown codec or
+// Configure sets how the core runs (s), before Start and StartApp: an unknown codec or
 // path simulation is an error (Say does not start).
 func Configure(s *Settings) error {
 	if s == nil {
@@ -133,10 +133,10 @@ func Configure(s *Settings) error {
 	settingsMu.Lock()
 	settings = &c
 	settingsMu.Unlock()
-	stopMenu() // a menu made before was the old settings': StartMenu makes it anew
-	menuMu.Lock()
-	menuApp = nil
-	menuMu.Unlock()
+	stopApp() // the data made before were the old settings': StartApp makes them anew
+	appMu.Lock()
+	theApp = nil
+	appMu.Unlock()
 	return nil
 }
 
@@ -145,4 +145,13 @@ func configured() *Settings {
 	settingsMu.Lock()
 	defer settingsMu.Unlock()
 	return settings
+}
+
+// SettingsFile is the settings' file Configure was given (Settings.Menu;
+// "": not configured): an app keeps its own beside it.
+func SettingsFile() string {
+	if s := configured(); s != nil {
+		return s.Menu
+	}
+	return ""
 }

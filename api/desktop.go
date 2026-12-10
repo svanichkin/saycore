@@ -9,7 +9,7 @@ import (
 
 // WaitOnline waits until the node has found the network, at most d, or
 // until ctx is done (the program quitting); this device, online, known
-// to the menu by its address.
+// to the address book by its address.
 func WaitOnline(ctx context.Context, d time.Duration) error {
 	t, err := transport()
 	if err != nil {
@@ -18,7 +18,7 @@ func WaitOnline(ctx context.Context, d time.Duration) error {
 	if err := t.WaitReady(ctx, d); err != nil {
 		return err
 	}
-	if a, err := app(); err == nil {
+	if a, err := TheApp(); err == nil {
 		a.SetSelf(t.LocalAddr()) // this device among the contacts' (its own card's)
 	}
 	return nil

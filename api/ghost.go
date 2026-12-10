@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"github.com/svanichkin/saycore/codec"
-	"github.com/svanichkin/saycore/core/home"
-	"github.com/svanichkin/saycore/device"
 	"github.com/svanichkin/saycore/ghost"
 	"github.com/svanichkin/saycore/network/udp"
 )
@@ -37,16 +35,6 @@ func GhostChosen() string { return ghost.Chosen() }
 // GhostKnobs is how many knobs a voice has (its settings' lines before
 // Ресет).
 func GhostKnobs() int { return len(ghost.Knobs) }
-
-// DemoGhostSound plays the voices' samples (the menu's, as the cursor
-// comes onto a voice or a value) with play, as for screenshots and tests:
-// heard nowhere, or counted; nil: on the tones' device again.
-func DemoGhostSound(play func(gen func([]int16), rate int) (stop func())) {
-	if play == nil {
-		play = device.PlayStream
-	}
-	home.GhostPlayStream = play
-}
 
 // GhostStill is a still picture of our camera's (fr) covered as ghost mode
 // covers it in a call, made for a pane of cols x rows cells, as for a

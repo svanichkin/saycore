@@ -1,15 +1,14 @@
-package home
+package app
 
 import (
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/svanichkin/saycore/contacts"
-	"github.com/svanichkin/saycore/core/menu"
 )
 
 func twoPeople(t *testing.T) *App {
@@ -17,18 +16,40 @@ func twoPeople(t *testing.T) *App {
 	dir := t.TempDir()
 	writeCard(t, filepath.Join(dir, "bob.vcf"), "BEGIN:VCARD\nVERSION:3.0\nUID:BOB\nFN:Bob\nitem1.URL:say:[201::1]\nEND:VCARD\n")
 	writeCard(t, filepath.Join(dir, "ann.vcf"), "BEGIN:VCARD\nVERSION:3.0\nUID:ANN\nFN:Ann\nitem1.URL:say:[201::2]\nEND:VCARD\n")
-	return New(filepath.Join(t.TempDir(), "c.json"), dir, "200::1", 7777)
+	return New(filepath.Join(t.TempDir(), "c.json"), dir, "200::1", "Mac", 7777, nil)
 }
 
-func inList(t *testing.T, a *App, uid string) menu.Item {
+// dot is a person's as an app shows it: online (green), offline (red),
+// asking (grey: being asked).
+type dot struct{ Online, Offline, Asking bool }
+
+func inList(t *testing.T, a *App, uid string) dot {
 	t.Helper()
-	for _, it := range a.contactsMenu() {
-		if strings.HasPrefix(it.Key, "p:"+uid) {
-			return it
-		}
+	sn := a.Store().Snapshot()
+	p := sn.ByUID(uid)
+	if p == nil {
+		t.Fatalf("no %s in the book", uid)
 	}
-	t.Fatalf("no %s in the list", uid)
-	return menu.Item{}
+	return dot{a.PersonOnline(p, sn.Self), a.PersonOffline(p, sn.Self), a.PersonAsking(p, sn.Self)}
+}
+
+func writeCard(t *testing.T, path, card string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(card), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// eventually waits for cond (the book read again aside).
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second) // the work for the relay takes seconds on a busy machine
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("never: %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // Who answers is green at once, while another is still being asked: grey,
@@ -54,12 +75,12 @@ func TestAnswersShownAsTheyCome(t *testing.T) {
 	if it := inList(t, a, "ANN"); !it.Asking || it.Offline {
 		t.Fatalf("Ann while being asked: %+v", it)
 	}
-	if len(a.callable("ANN")) != 1 {
+	if len(a.Callable("ANN")) != 1 {
 		t.Fatal("Ann cannot be called while being asked")
 	}
 	close(silent)
 	<-round
-	if it := inList(t, a, "ANN"); !it.Offline || it.Asking || len(a.callable("ANN")) != 0 {
+	if it := inList(t, a, "ANN"); !it.Offline || it.Asking || len(a.Callable("ANN")) != 0 {
 		t.Fatalf("Ann did not answer: %+v", it)
 	}
 }
@@ -114,8 +135,8 @@ func TestRelayNotReachedAtTheStart(t *testing.T) {
 func TestPhonesRemembered(t *testing.T) {
 	conf, dir := filepath.Join(t.TempDir(), "c.json"), t.TempDir()
 	writeCard(t, filepath.Join(dir, "bob.vcf"), "BEGIN:VCARD\nVERSION:3.0\nUID:BOB\nFN:Bob\nitem1.URL:say:[201::1]\nEND:VCARD\n")
-	New(conf, dir, "200::1", 7777).notePhones(map[string]bool{"201::1": true, "201::2": false})
-	a := New(conf, dir, "200::1", 7777)
+	New(conf, dir, "200::1", "Mac", 7777, nil).notePhones(map[string]bool{"201::1": true, "201::2": false})
+	a := New(conf, dir, "200::1", "Mac", 7777, nil)
 	if it := inList(t, a, "BOB"); !it.Online {
 		t.Fatalf("a phone known from before: %+v", it)
 	}
@@ -127,7 +148,7 @@ func TestPhonesRemembered(t *testing.T) {
 		t.Fatalf("a phone asleep: %+v", it)
 	}
 	a.notePhones(map[string]bool{"201::1": false})
-	if it := inList(t, New(conf, dir, "200::1", 7777), "BOB"); it.Online {
+	if it := inList(t, New(conf, dir, "200::1", "Mac", 7777, nil), "BOB"); it.Online {
 		t.Fatalf("a phone no more: %+v", it)
 	}
 }

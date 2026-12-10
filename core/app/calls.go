@@ -1,0 +1,217 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log"
+	"strings"
+	"time"
+
+	"github.com/svanichkin/saycore/contacts"
+	"github.com/svanichkin/saycore/core"
+	"github.com/svanichkin/saycore/ghost"
+	"github.com/svanichkin/saycore/network/tcp"
+)
+
+// Way is how a call is made: with video or not (ghost mode apart, kept for
+// each address: ghost.For). A voice call starts with both cameras off
+// (network/tcp: video=0). In ghost mode our voice is masked (package
+// ghost), our eyes covered, no direct link is asked (the peer learns only
+// our Yggdrasil address) and nothing of us is sent: no name, no version, no
+// card (network/tcp).
+type Way int
+
+const (
+	Voice Way = iota // a voice call: the cameras off at first
+	Video            // a video call
+)
+
+// Events are what an app hears of the calls made to the book: Dialing as
+// one begins (cancel gives it up), Step as where it is changes (the app's
+// api.Dialing: the step, its target, the try), Ended the moment it is over
+// (err: how it ended, api.NotTaken; nil, a call had and hung up), Dialed
+// once its end was shown (a reason stays a moment). Any may be nil.
+type Events struct {
+	Dialing func(cancel context.CancelFunc)
+	Step    func()
+	Ended   func(err error)
+	Dialed  func(err error)
+}
+
+// Stepped: the call being dialled is at another step (told as Step).
+func (a *App) Stepped() {
+	a.mu.Lock()
+	f := a.events.Step
+	a.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+// CallAddress calls an address typed or pasted, the way w, in ghost mode or
+// not (kept for the address); not an address: an error.
+func (a *App) CallAddress(s string, w Way, inGhost bool) error {
+	host, port, err := contacts.ParseAddr(strings.TrimSpace(s))
+	if err != nil {
+		return err
+	}
+	ghost.SetFor(host, inGhost)
+	a.Call(contacts.Device{Host: host, Port: port}, w)
+	return nil
+}
+
+// SetEvents gives the calls' events to e.
+func (a *App) SetEvents(e Events) {
+	a.mu.Lock()
+	a.events = e
+	a.mu.Unlock()
+}
+
+// SetDial is how calls are made, once the node is up and listening: to
+// one device, or to a person's at once (the first to answer is the call).
+func (a *App) SetDial(dial func(ctx context.Context, ds []contacts.Device) error) {
+	a.mu.Lock()
+	a.dial = dial
+	a.mu.Unlock()
+}
+
+// LastWay is how the call with host was made last (a video call at first).
+func (a *App) LastWay(host string) Way {
+	if a.store.VoiceCall(host) {
+		return Voice
+	}
+	return Video
+}
+
+// PersonGhost reports whether ghost mode is on for the person (their card's
+// switch turns it for all their devices): on for any of them.
+func (a *App) PersonGhost(uid string) bool {
+	p := a.store.Snapshot().ByUID(uid)
+	if p == nil {
+		return false
+	}
+	for _, d := range p.Devices {
+		if ghost.For(d.Host) {
+			return true
+		}
+	}
+	return false
+}
+
+// Call dials a device, the way w (kept for its address), in ghost mode if
+// its switch is on for it.
+func (a *App) Call(d contacts.Device, w Way) {
+	a.store.SetVoiceCall(d.Host, w == Voice)
+	a.mu.Lock()
+	dial := a.dial
+	a.mu.Unlock()
+	if dial != nil { // nil: the node not up yet
+		inGhost := ghost.For(d.Host)
+		a.Place(d, func(ctx context.Context, d contacts.Device) error {
+			defer dialWay(w, inGhost)()
+			return dial(ctx, []contacts.Device{d})
+		})
+	}
+}
+
+// dialWay makes our next HELLO say how the call is made (ghost mode: the
+// voice and links follow it; a voice call: the cameras off), until done.
+func dialWay(w Way, inGhost bool) (done func()) {
+	tcp.SetCallGhost(inGhost)
+	tcp.SetCallVoice(w == Voice)
+	return func() {
+		tcp.SetCallGhost(false)
+		tcp.SetCallVoice(false)
+	}
+}
+
+// CallPerson calls the person's devices at once, the way w (kept for each
+// address), in ghost mode if its switch is on for them (PersonGhost): not
+// this device, nor one not there; the first to answer is the call.
+func (a *App) CallPerson(uid string, w Way) {
+	ds := a.Callable(uid)
+	a.mu.Lock()
+	dial := a.dial
+	a.mu.Unlock()
+	if dial == nil || len(ds) == 0 { // nil: the node not up yet
+		return
+	}
+	for _, d := range ds {
+		a.store.SetVoiceCall(d.Host, w == Voice)
+	}
+	inGhost := a.PersonGhost(uid)
+	a.Place(ds[0], func(ctx context.Context, _ contacts.Device) error {
+		defer dialWay(w, inGhost)()
+		return dial(ctx, ds)
+	})
+}
+
+// Callable are the person's devices a call goes to: not this device, nor
+// one asked and not there.
+func (a *App) Callable(uid string) []contacts.Device {
+	sn := a.store.Snapshot()
+	p := sn.ByUID(uid)
+	if p == nil {
+		return nil
+	}
+	var ds []contacts.Device
+	for _, d := range p.Devices {
+		if d.Host != sn.Self && !a.DeviceOffline(d.Host) {
+			ds = append(ds, d)
+		}
+	}
+	return ds
+}
+
+// Calling reports whether a call to the book is being made (dialled, or on).
+func (a *App) Calling() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.calling != nil
+}
+
+// CancelDial gives up the call being dialled (its redials too), if any.
+func (a *App) CancelDial() {
+	a.mu.Lock()
+	cancel := a.calling
+	a.mu.Unlock()
+	if cancel != nil {
+		log.Printf("[p2p] the call being dialled is given up")
+		cancel()
+	}
+}
+
+// Place makes a call with dial (a few tries, or the command line's redials
+// until hung up), telling the events (Dialing, then Dialed).
+func (a *App) Place(d contacts.Device, dial func(ctx context.Context, d contacts.Device) error) {
+	a.mu.Lock()
+	if a.calling != nil {
+		a.mu.Unlock()
+		return // a call on
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.calling = cancel
+	ev := a.events
+	a.mu.Unlock()
+	if ev.Dialing != nil {
+		ev.Dialing(cancel)
+	}
+	go func() {
+		err := dial(ctx, d)
+		a.mu.Lock()
+		a.calling = nil
+		a.mu.Unlock()
+		cancel()
+		if ev.Ended != nil {
+			ev.Ended(err)
+		}
+		if err != nil && !errors.Is(err, context.Canceled) && !core.NotTaken(err) {
+			log.Printf("[p2p] call to %s: %v", d.Addr(), err)
+			time.Sleep(2 * time.Second) // the reason stays on the screen a moment
+		}
+		a.changed()
+		if ev.Dialed != nil {
+			ev.Dialed(err)
+		}
+	}()
+}

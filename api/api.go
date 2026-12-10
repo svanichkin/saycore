@@ -42,7 +42,7 @@ const (
 
 // Start brings the Yggdrasil node up, its key where Configure said (a
 // phone's: Configure(PhoneSettings(dir, contactsDir)) first): the address
-// is for good. The menu made before (StartMenu) goes online with it.
+// is for good. The data made before (StartApp) go online with it.
 func Start() error {
 	s := configured()
 	if s == nil {
@@ -61,7 +61,7 @@ func Start() error {
 	tr = t
 	mu.Unlock()
 	log.Printf("[api] core %s", s.Version)
-	menuOnline()
+	appOnline()
 	return nil
 }
 
@@ -139,7 +139,7 @@ func UnregisterPush() error {
 
 // Stop brings the node down.
 func Stop() {
-	stopMenu()
+	stopApp()
 	stopCalls()
 	mu.Lock()
 	defer mu.Unlock()

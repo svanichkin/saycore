@@ -9,7 +9,6 @@ import (
 
 	"github.com/svanichkin/saycore/contacts"
 	"github.com/svanichkin/saycore/core"
-	"github.com/svanichkin/saycore/core/callmenu"
 	"github.com/svanichkin/saycore/core/screen"
 	"github.com/svanichkin/saycore/logs"
 	"github.com/svanichkin/saycore/network"
@@ -103,12 +102,11 @@ func ListenOn(ev Events, port int) error {
 	callMu.Lock()
 	events = ev
 	callMu.Unlock()
-	callmenu.SetHangup(HangUp) // the call views' menu: x hangs up
 	// Say's calls (package core): the media, the call's links and ghost
 	// state; the app hears when the sound runs and when it ends.
 	c, err := core.NewCalls(t, port, viewSync(), core.MediaHooks{
 		Before: func(peerHost string) {
-			if a, err := app(); err == nil {
+			if a, err := TheApp(); err == nil {
 				a.Noted(peerHost) // the person's device reached last
 			}
 			notePeer(peerHost)
@@ -171,9 +169,9 @@ func takingCalls() *core.Calls {
 // HangUp ends the call (or its ringing, or a call being dialled from the
 // menu); an early answer is forgotten.
 func HangUp() {
-	menuMu.Lock()
-	m := menuApp
-	menuMu.Unlock()
+	appMu.Lock()
+	m := theApp
+	appMu.Unlock()
 	if m != nil {
 		m.CancelDial()
 	}
@@ -188,11 +186,11 @@ func HangUp() {
 }
 
 // nameOf names a caller by its address from the address book (the menu's,
-// StartMenu; "": not there, or no menu yet: the name it gives).
+// StartApp; "": not there, or none yet: the name it gives).
 func nameOf(host string) string {
-	menuMu.Lock()
-	a := menuApp
-	menuMu.Unlock()
+	appMu.Lock()
+	a := theApp
+	appMu.Unlock()
 	if a == nil {
 		return ""
 	}

@@ -1,4 +1,4 @@
-package home
+package app
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/svanichkin/saycore/core/menu"
-	"github.com/svanichkin/saycore/lang"
 	"github.com/svanichkin/saycore/network/relay"
 )
 
@@ -61,17 +59,13 @@ func (a *App) NotePush(err error) {
 		a.diag.push = -1
 	}
 	a.diag.mu.Unlock()
-	menu.Refresh()
+	a.changed()
 }
 
-func (a *App) diagItem() menu.Item {
-	return menu.Item{Key: "diag", Text: lang.T(lang.HomeDiag), Open: a.diagMenu, Enter: a.checkDiag}
-}
-
-// checkDiag asks again, aside: the network and the relay at once (the
+// CheckDiag asks again, aside: the network and the relay at once (the
 // relay is reached through the network, so a relay answering tells it up
 // too: a network not checked yet turns green with it).
-func (a *App) checkDiag() {
+func (a *App) CheckDiag() {
 	a.diag.mu.Lock()
 	a.diag.net, a.diag.relay = 0, a.diag.relayWas
 	a.diag.check++
@@ -99,7 +93,7 @@ func (a *App) checkDiag() {
 			}
 		}
 		a.diag.mu.Unlock()
-		menu.Refresh()
+		a.changed()
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), diagTimeout)
@@ -149,17 +143,11 @@ func relayAnswers(ctx context.Context, dial relay.DialFunc, self string) error {
 	}
 }
 
-// diagMenu: the lines as they are.
-func (a *App) diagMenu() []menu.Item {
+// Diag is what the checks say now: the network, the relay (1 yes, -1 no,
+// 0 being asked), a phone's registration to be woken (0: not registered
+// here, a computer).
+func (a *App) Diag() (net, relay, push int) {
 	a.diag.mu.Lock()
-	net, rel, push := a.diag.net, a.diag.relay, a.diag.push
-	a.diag.mu.Unlock()
-	line := func(key string, text lang.Key, v int) menu.Item { // a dot: green yes, red no, grey being asked
-		return menu.Item{Key: key, Text: lang.T(text), Online: v > 0, Offline: v < 0, Asking: v == 0}
-	}
-	items := []menu.Item{line("net", lang.HomeDiagNet, net), line("relay", lang.HomeDiagRelay, rel)}
-	if push != 0 {
-		items = append(items, line("push", lang.HomeDiagPush, push))
-	}
-	return append(items, menu.BackItem(), menu.CloseItem())
+	defer a.diag.mu.Unlock()
+	return a.diag.net, a.diag.relay, a.diag.push
 }

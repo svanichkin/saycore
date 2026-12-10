@@ -23,26 +23,26 @@ Anything else can be too.
   cancellation, a send rate that follows the path.
 - **Chat and files** during a call.
 - **Contacts**: the system's address book or a folder of vCards, who is
-  online.
-- **The menu as a model**: items, what each is (a switch on or off, a person
-  online, the one chosen) and does (opens, adds, deletes, copies), in 40
-  languages. Signs, colours and the way round are the app's.
+  online, the calls made to them (`core/app`).
 - **What a screen needs to draw a call**: the figures under the views, the
   ping, the pictures of both sides. How it looks is the app's.
+
+It has no interface of its own and knows none: no menus, no words, no
+sounds. An app builds them on the data `api` gives (Say's are in Say:
+its menus, their words in 40 languages, its rings).
 
 ## Packages
 
 | Package | What it is |
 | --- | --- |
-| `api` | The one door: settings, start, calls, the menu, chat, video, colours. Plain types, so `gomobile` binds it as is. |
-| `core/...` | Calls, the menu's model, chat, call state, the screen's contract. |
+| `api` | The one door: settings, start, the address book's data, calls, chat, video, colours. Plain types where a phone binds it, so `gomobile` binds it as is. |
+| `core/...` | Calls, the data an app shows (`core/app`: the address book, who is online, the calls made to it, the diagnostics), chat, call state, the screen's contract. |
 | `network/...` | The node, the transport, the handshake and control (`tcp`), the media (`udp`) and its datagrams' format (`datagram`), the push relay. |
 | `gate` | The service side of a call: a program that answers Say calls (a gateway to the phone network, a voice menu). No devices, no cgo. |
 | `codec` | The video frames: cells and pixels. |
 | `device` | Camera, microphone, speaker. |
 | `contacts` | The address book. |
 | `face`, `ghost`, `snow` | Faces for ghost mode, ghost voices and covers, the snow where video is lost. |
-| `lang` | The core's texts, in 40 languages (`lang/texts`); an app's own are read with `lang.Load`, in the same language. |
 | `mediactrl`, `conf`, `logs`, `dbg` | Media switches, the configuration's lock, logs. |
 | `third_party/malgo` | A copy of [malgo](https://github.com/gen2brain/malgo) with a C-only audio callback and Windows' communications streams (see its README). |
 
@@ -60,10 +60,10 @@ err := api.Configure(&api.Settings{
 	AudioCodec: "amrnb",
 	Microphone: true,
 	VideoCodec: "smooth",
-	Menu:       "say.conf", // the menu's settings beside it
+	Menu:       "say.conf", // the settings beside it (the contacts', the network's)
 })
 api.SetScreen(myScreen) // where calls are shown (api.Screen)
-api.StartMenu()         // the menu's model (api.Menu, MenuDo, ListenMenu)
+app, _ := api.StartApp("Phone", redraw) // the data: the address book, who is online
 api.Start()             // the node
 defer api.Stop()
 api.WaitOnline(ctx, 30*time.Second)
@@ -76,9 +76,10 @@ Where a call made is (`api.Dialing`: the step, the try, the reason), the files i
 the chat (`Message.File`: bytes, speed, state) and the figures under the views
 (`api.FiguresOf`) come as data: the words are the app's.
 
-The core makes no sounds of its own: what the caller hears (`api.SetSounds`),
-the ring of a call coming in (`Events.Ringing`) and the menu's are the app's;
-so is the clipboard (`api.SetClipboard`).
+The core makes no sounds and says no words: a call made to the book tells
+its steps (`core/app`'s `Events`: dialling, each step as `api.Dialing`, its
+end and `api.NotTaken`) and the app rings as it likes; a call coming in
+rings in the app too (`Events.Ringing`).
 The pictures: `api.WatchSelf`, `api.WatchPeer`; the chat: `api.WatchChat`,
 `api.ChatSend`. See `go doc ./api` for the rest.
 

@@ -9,22 +9,20 @@ import (
 	"sync"
 )
 
-// The settings' switches (and the tray's Settings): the menus' sounds; the
-// local network (Yggdrasil's discovery of Say nodes in it, which shows them
-// our local address) and P2P (direct links through the NATs, which show a
+// The network's switches: the local network (Yggdrasil's discovery of
+// Say nodes in it, which shows them our local address) and P2P (direct links through the NATs, which show a
 // peer in a call our public address). Kept beside the configuration
 // (config.json: config-net.json); -nolan and -nodirect (and -ghost) turn
 // them off for that run whatever is kept.
 
 var netPrefs struct {
 	sync.Mutex
-	path       string
-	LAN        bool `json:"lan"`
-	Direct     bool `json:"direct"`
-	MenuSounds bool `json:"menu_sounds"`
-	forcedLAN  bool // off by the command line
-	forcedP2P  bool
-	onChange   []func()
+	path      string
+	LAN       bool `json:"lan"`
+	Direct    bool `json:"direct"`
+	forcedLAN bool // off by the command line
+	forcedP2P bool
+	onChange  []func()
 }
 
 // PrefsPath is the file keeping them, beside the configuration cfg
@@ -41,12 +39,12 @@ func PrefsPath(cfg string) string {
 func LoadPrefs(path string, noLAN, noDirect bool) {
 	netPrefs.Lock()
 	defer netPrefs.Unlock()
-	netPrefs.path, netPrefs.LAN, netPrefs.Direct, netPrefs.MenuSounds = path, true, true, true
+	netPrefs.path, netPrefs.LAN, netPrefs.Direct = path, true, true
 	netPrefs.forcedLAN, netPrefs.forcedP2P = noLAN, noDirect
 	if data, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(data, &netPrefs); err != nil {
 			log.Printf("[net] %s: %v", path, err)
-			netPrefs.LAN, netPrefs.Direct, netPrefs.MenuSounds = true, true, true
+			netPrefs.LAN, netPrefs.Direct = true, true
 		}
 	}
 }
@@ -56,13 +54,6 @@ func LAN() bool {
 	netPrefs.Lock()
 	defer netPrefs.Unlock()
 	return netPrefs.LAN && !netPrefs.forcedLAN
-}
-
-// MenuSounds reports whether the menus make their sounds.
-func MenuSounds() bool {
-	netPrefs.Lock()
-	defer netPrefs.Unlock()
-	return netPrefs.MenuSounds
 }
 
 func Direct() bool {
@@ -75,7 +66,6 @@ func Direct() bool {
 const (
 	prefLAN = iota
 	prefDirect
-	prefMenuSounds
 )
 
 // setPref turns a switch, keeps it and applies it: the local network and
@@ -88,15 +78,12 @@ func setPref(which int, on bool) {
 		netPrefs.LAN = on
 	case prefDirect:
 		netPrefs.Direct = on
-	case prefMenuSounds:
-		netPrefs.MenuSounds = on
 	}
 	path := netPrefs.path
 	data, _ := json.Marshal(struct {
-		LAN        bool `json:"lan"`
-		Direct     bool `json:"direct"`
-		MenuSounds bool `json:"menu_sounds"`
-	}{netPrefs.LAN, netPrefs.Direct, netPrefs.MenuSounds})
+		LAN    bool `json:"lan"`
+		Direct bool `json:"direct"`
+	}{netPrefs.LAN, netPrefs.Direct})
 	hooks := append([]func(){}, netPrefs.onChange...)
 	netPrefs.Unlock()
 	if path != "" {
@@ -116,10 +103,9 @@ func OnPrefs(f func()) {
 	netPrefs.Unlock()
 }
 
-// SetLAN, SetDirect and SetMenuSounds turn a switch, keep it and apply it.
-func SetLAN(on bool)        { setPref(prefLAN, on) }
-func SetDirect(on bool)     { setPref(prefDirect, on) }
-func SetMenuSounds(on bool) { setPref(prefMenuSounds, on) }
+// SetLAN and SetDirect turn a switch, keep it and apply it.
+func SetLAN(on bool)    { setPref(prefLAN, on) }
+func SetDirect(on bool) { setPref(prefDirect, on) }
 
 // Forced reports the switches the command line turned off (-nolan,
 // -nodirect): they stay off whatever is kept.
