@@ -186,6 +186,9 @@ func (a *App) askPhones(self string, devs []contacts.Device) {
 			reached = err == nil
 			return c, err
 		}, self, hosts)
+		if err == nil || reached && !errors.Is(err, relay.ErrUnavailable) {
+			a.noteRelay(err == nil) // reached it: it answered, or not (unreached tells nothing)
+		}
 		m := map[string]bool{}
 		if err == nil {
 			for _, h := range hosts {
@@ -278,6 +281,7 @@ func (a *App) ToWake(ctx context.Context, ds []contacts.Device) []bool {
 	if err != nil {
 		log.Printf("[relay] which %s: %v; woken all the same", strings.Join(ask, ", "), err)
 	} else {
+		a.noteRelay(true)
 		for _, h := range ask {
 			phones[h] = false
 		}
