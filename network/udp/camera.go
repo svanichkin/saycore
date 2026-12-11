@@ -8,6 +8,9 @@ import (
 	"github.com/svanichkin/saycore/mediactrl"
 )
 
+// startCamera starts the camera (a test's own).
+var startCamera = device.StartCameraStream
+
 // cameraWhileOn is the camera's frames while our camera is on
 // (mediactrl.VideoEnabled), until ctx ends: the camera runs only then,
 // started as it is turned on and stopped as it is turned off, so it does
@@ -40,7 +43,7 @@ func cameraWhileOn(ctx context.Context) <-chan device.CameraFrame {
 		switch on := mediactrl.VideoEnabled(); {
 		case on && halt == nil:
 			cctx, cancel := context.WithCancel(ctx)
-			src, err := device.StartCameraStream(cctx)
+			src, err := startCamera(cctx)
 			if err != nil {
 				cancel()
 				log.Printf("[video] camera stream disabled: %v", err)

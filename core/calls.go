@@ -68,14 +68,14 @@ func NewCalls(t network.Transport, port int, view *tcp.TermSizeSync, hooks Media
 		// older peer announces none and expects ours). Ghost mode, ours in
 		// this call: our voice masked (package ghost).
 		udp.SetGhostVoice(tcp.CallGhost())
-		sess, err := udp.StartSession(pc, remote, peer.AudioCodec, peer.Proto, peer.MonoView)
+		sess, err := startSession(pc, remote, peer.AudioCodec, peer.Proto, peer.MonoView)
 		if err != nil {
 			return nil, err
 		}
 		if hooks.Started != nil {
 			hooks.Started(peerHost, sess.Done())
 		}
-		go showPeerPath(t, peerHost, sess.Done())
+		go showPeerPath(t, peerHost, sess.Done(), pathEvery)
 		// The call's ghost mode, turned in the call's menu too (ghost.go);
 		// the caller asks for a direct link unless either side is in ghost
 		// mode (it would show each the other's IP address); it lasts as
@@ -84,6 +84,10 @@ func NewCalls(t network.Transport, port int, view *tcp.TermSizeSync, hooks Media
 	}
 	return c, nil
 }
+
+// startSession starts a call's media: the microphone, the speaker (a
+// test's own).
+var startSession = udp.StartSession
 
 // LocalAddr is the media port's address.
 func (c *Calls) LocalAddr() net.Addr { return c.pc.LocalAddr() }
@@ -96,11 +100,7 @@ func (c *Calls) Serve(port int, nameOf func(host string) string, ring tcp.RingHo
 	if err != nil {
 		return fmt.Errorf("listen failed: %w", err)
 	}
-	stop, err := tcp.StartSignalServerTCP(ln, nameOf, ring, port, c.view, c.media)
-	if err != nil {
-		ln.Close()
-		return err
-	}
+	stop := tcp.StartSignalServerTCP(ln, nameOf, ring, port, c.view, c.media)
 	c.mu.Lock()
 	c.stop = stop
 	c.mu.Unlock()
@@ -143,12 +143,19 @@ type DialEvent struct {
 
 // A phone asleep (the relay wakes it) is woken as it is called, and
 // dialled until wakeFor has passed, a try at most every wakeGap: a phone
-// takes some seconds to wake, start Say and find its routes.
-const (
+// takes some seconds to wake, start Say and find its routes. Between two
+// tries of a call made, retryStep more each time; a call on the command
+// line redialled after redialFirst, twice longer each time, up to
+// redialMost. (The waits: a test's own, shorter.)
+var (
 	wakeFor     = 45 * time.Second
 	wakeGap     = 3 * time.Second
-	wakeTimeout = 25 * time.Second // the relay's answer, a token signed with it included
+	retryStep   = time.Second
+	redialFirst = time.Second
+	redialMost  = 15 * time.Second
 )
+
+const wakeTimeout = 25 * time.Second // the relay's answer, a token signed with it included
 
 // Wake asks the relay to wake host for our call (self: our address).
 func (c *Calls) Wake(ctx context.Context, self, host string) {
@@ -189,6 +196,7 @@ var signal = func(c *Calls, ctx context.Context, host string, port int, ringing 
 // for them: a connection that still comes up afterwards is hung up.
 func (c *Calls) dial(ctx context.Context, host string, port int, ringing func()) (dialResult, error) {
 	dialed := make(chan dialResult, 1)
+	signal := signal // as it is now (a test puts its own back meanwhile)
 	go func() {
 		stop, done, hungUp, err := signal(c, ctx, host, port, ringing)
 		dialed <- dialResult{stop, done, hungUp, err}
@@ -233,11 +241,6 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool,
 	if len(ds) == 1 {
 		return c.Dial(ctx, ds[0], woken[0], ev)
 	}
-	type outcome struct {
-		i   int
-		res dialResult
-		err error
-	}
 	first := PeerAddr(ds[0].Host, ds[0].Port)
 	var calling, ringing sync.Once
 	one := func(e DialEvent) { // one call to the screen, whichever device
@@ -248,14 +251,14 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool,
 			ringing.Do(func() { ev(DialEvent{Step: DialRingingThere, Target: first}) })
 		}
 	}
-	results := make(chan outcome, len(ds))
+	results := make(chan dialOutcome, len(ds))
 	cancels := make([]context.CancelFunc, len(ds))
 	for i, d := range ds {
 		dctx, cancel := context.WithCancel(ctx)
 		cancels[i] = cancel
 		go func() {
 			res, err := c.connect(dctx, d, woken[i], one)
-			results <- outcome{i, res, err}
+			results <- dialOutcome{i, res, err}
 		}()
 	}
 	defer func() {
@@ -275,13 +278,7 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool,
 				cancel()
 			}
 		}
-		go func(left int) { // one that came up all the same is hung up
-			for range left {
-				if o := <-results; o.err == nil {
-					o.res.stop()
-				}
-			}
-		}(len(ds) - n - 1)
+		go hangUpLate(results, len(ds)-n-1)
 		target := PeerAddr(ds[r.i].Host, ds[r.i].Port)
 		log.Printf("[p2p] answered on %s of %d devices", target, len(ds))
 		return talk(ctx, r.res, target, ev)
@@ -292,6 +289,23 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool,
 	}
 	failed(err, first, ev)
 	return err
+}
+
+// dialOutcome is how the dial of a person's device i (DialAll's) ended.
+type dialOutcome struct {
+	i   int
+	res dialResult
+	err error
+}
+
+// hangUpLate hangs up those of the left dials that came up all the same,
+// another having answered first.
+func hangUpLate(results <-chan dialOutcome, left int) {
+	for range left {
+		if o := <-results; o.err == nil {
+			o.res.stop()
+		}
+	}
 }
 
 // worst is why no device took the call: declined, busy, unanswered, the
@@ -339,7 +353,7 @@ func (c *Calls) connect(ctx context.Context, d contacts.Device, woken bool, ev f
 			return dialResult{}, res.err
 		}
 		log.Printf("[p2p] dial %s failed: %v", target, res.err)
-		wait := time.Duration(attempt) * time.Second
+		wait := time.Duration(attempt) * retryStep
 		if woken && wait > wakeGap {
 			wait = wakeGap
 		}
@@ -383,12 +397,8 @@ func talk(ctx context.Context, res dialResult, target string, ev func(DialEvent)
 // while the line drops, until either side hangs up, the call is not taken,
 // or ctx ends.
 func (c *Calls) Redial(ctx context.Context, host string, port int, ev func(DialEvent)) error {
-	const (
-		initialDelay = time.Second
-		maxDelay     = 15 * time.Second
-	)
 	target := PeerAddr(host, port)
-	delay := initialDelay
+	delay := redialFirst
 	for attempt := 1; ; attempt++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -401,7 +411,7 @@ func (c *Calls) Redial(ctx context.Context, host string, port int, ev func(DialE
 		if res.err == nil {
 			ev(DialEvent{Step: DialConnected, Target: target})
 			log.Printf("[p2p] dial established to %s", target)
-			delay, attempt = initialDelay, 0
+			delay, attempt = redialFirst, 0
 			select {
 			case <-ctx.Done():
 				res.stop()
@@ -440,7 +450,7 @@ func (c *Calls) Redial(ctx context.Context, host string, port int, ev func(DialE
 			return ctx.Err()
 		case <-timer.C:
 		}
-		delay = min(2*delay, maxDelay)
+		delay = min(2*delay, redialMost)
 	}
 }
 
@@ -460,11 +470,14 @@ func PeerAddr(host string, port int) string {
 	return plain
 }
 
+// pathEvery is how often the call's way is looked at (a test's own).
+var pathEvery = time.Second
+
 // showPeerPath shows next to the ping which way the call goes, P2P or
 // through Yggdrasil, until the media session ends. A direct link comes and
 // goes during a call, so it is looked at every second.
-func showPeerPath(t network.Transport, peer string, done <-chan struct{}) {
-	tick := time.NewTicker(time.Second)
+func showPeerPath(t network.Transport, peer string, done <-chan struct{}, every time.Duration) {
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	last := ""
 	for {

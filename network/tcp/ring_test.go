@@ -17,10 +17,7 @@ func ringServer(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop, err := StartSignalServerTCP(ln, nil, ringTest, 0, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stop := StartSignalServerTCP(ln, nil, ringTest, 0, nil, nil)
 	t.Cleanup(func() { stop() })
 	return ln.Addr().String()
 }

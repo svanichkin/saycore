@@ -39,6 +39,7 @@ func TestVideoLossMeterCountsGapsAndFailures(t *testing.T) {
 // loss report must count them, or the sender never adapts to a path that
 // delivers video late.
 func TestVideoReceiverReportsLateFramesAsLoss(t *testing.T) {
+	oneBand(t)
 	cellVideo(t)
 	for _, tc := range []struct {
 		name     string
@@ -95,6 +96,7 @@ func TestVideoReceiverReportsLateFramesAsLoss(t *testing.T) {
 // in a burst are skipped for the newest one. The path delivers unevenly;
 // that is not loss, and a smaller stream would not change it.
 func TestVideoReceiverBurstsAreNotLoss(t *testing.T) {
+	oneBand(t)
 	start := time.Now()
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -135,6 +137,7 @@ func TestVideoReceiverBurstsAreNotLoss(t *testing.T) {
 // A gap in the frame counter asks the peer for a keyframe, and asks again
 // only after videoKeyframeRetry while frames keep failing.
 func TestVideoReceiverRequestsKeyframeOnLoss(t *testing.T) {
+	oneBand(t)
 	cellVideo(t)
 	recoveryRequests()
 	var wg sync.WaitGroup
@@ -210,9 +213,17 @@ func cellVideo(t *testing.T) {
 	t.Cleanup(func() { videoSmooth = was })
 }
 
-// bandPacket is lowPacket for a frame rows rows tall.
+// oneBand: the receiver takes a frame as one band (lowPacket's), set
+// before it starts (it reads it meanwhile).
+func oneBand(t *testing.T) {
+	t.Helper()
+	was := videoBandRows
+	videoBandRows = 0
+	t.Cleanup(func() { videoBandRows = was })
+}
+
+// bandPacket is lowPacket for a frame rows rows tall (oneBand).
 func bandPacket(index uint16, seq byte, rows int, frame []byte) []byte {
-	videoBandRows = 0 // one band: the whole frame
 	pkt := []byte{byte(index >> 8), byte(index), seq}
 	pkt = appendLayerHead(pkt, layerHead{gen: 1, rows: rows, bands: 1, seq: seq})
 	return append(pkt, frame...)
@@ -236,6 +247,7 @@ func recoveryRequests() int {
 // holds it is shown, with no request; against one it never got, it asks to
 // recover.
 func TestVideoReceiverTreatsSilenceAsLoss(t *testing.T) {
+	oneBand(t)
 	cellVideo(t)
 	recoveryRequests()
 	var wg sync.WaitGroup

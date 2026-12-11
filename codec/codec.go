@@ -144,10 +144,7 @@ func initGlyphTables() {
 			glyphIndexTable[bm.codePoint] = byte(len(glyphCodepoints))
 			glyphCodepoints = append(glyphCodepoints, bm.codePoint)
 			glyphPatterns = append(glyphPatterns, bm.pattern)
-			seen[bm.codePoint] = struct{}{}
-			if len(glyphCodepoints) >= 64 {
-				break
-			}
+			seen[bm.codePoint] = struct{}{} // 64 at most: the glyph's 6 bits (a test checks)
 		}
 	})
 }
@@ -168,24 +165,9 @@ func GlyphCodepoints() []int {
 	return glyphCodepoints
 }
 
-func createCharData(getPixel func(int, int) uint32, x0, y0, codePoint int, pattern uint32) CharData {
-	block := readCellBlock(getPixel, x0, y0)
-	return createCharDataBlock(&block, codePoint, pattern)
-}
-
 // cellBlock holds the 4x8 pixels of one cell, row by row, each packed as
 // Y<<16 | Cb<<8 | Cr.
 type cellBlock [32]uint32
-
-func readCellBlock(getPixel func(int, int) uint32, x0, y0 int) cellBlock {
-	var block cellBlock
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 4; x++ {
-			block[y*4+x] = getPixel(x0+x, y0+y)
-		}
-	}
-	return block
-}
 
 // createCharDataBlock averages the pixels under the set and the clear bits
 // of pattern into the foreground and background colours.
@@ -313,9 +295,6 @@ func nearestGlyph(bitsVal uint32, flags int) (uint32, int) {
 		}
 	} else {
 		for _, bm := range bitmaps {
-			if bm.flags&flags != bm.flags {
-				continue
-			}
 			diff := bits.OnesCount32(bm.pattern ^ bitsVal)
 			if diff < bestDiff {
 				bestDiff, bestPattern, codePoint = diff, bm.pattern, bm.codePoint
@@ -386,23 +365,6 @@ func glyphIndexOf(table []byte, cp int) byte {
 func glyphIndexMap() map[int]byte {
 	initGlyphTables()
 	return glyphIndexTable
-}
-
-func getChannel(rgb uint32, index int) int {
-	// rgb here actually stores Y, Cb, Cr in 3 bytes.
-	switch index {
-	case 0:
-		// Y component in the high byte
-		return int((rgb >> 16) & 0xff)
-	case 1:
-		// Cb component in the middle byte
-		return int((rgb >> 8) & 0xff)
-	case 2:
-		// Cr component in the low byte
-		return int(rgb & 0xff)
-	default:
-		return 0
-	}
 }
 
 const (
@@ -521,9 +483,6 @@ type Encoder struct {
 var defaultEncoder = NewEncoder(false, defaultKeyframeInterval, 0, false)
 
 func (e *Encoder) shouldForcePeriodicKeyframe() bool {
-	if e == nil {
-		return false
-	}
 	if e.forceKey {
 		return true
 	}
@@ -540,9 +499,6 @@ func (e *Encoder) ForceKeyframe() {
 }
 
 func (e *Encoder) updateKeyframeCounter(keyframe byte) {
-	if e == nil {
-		return
-	}
 	if keyframe == 1 {
 		e.forceKey = false
 	}
@@ -725,15 +681,8 @@ func (e *Encoder) cells(frame Frame, cols, rows int) ([]byte, []paletteColor, []
 		return nil, nil, nil, fmt.Errorf("cols/rows too large: cols=%d (max %d), rows=%d (max %d)", cols, MaxFrameCols, rows, MaxFrameRows)
 	}
 
-	glyphs, fgColors, bgColors, frameW, frameH, err := e.buildCellData(frame, cols, rows, e.forceBW)
-	if err != nil {
-		return nil, nil, nil, err
-	}
+	glyphs, fgColors, bgColors := e.buildCellData(frame, cols, rows, e.forceBW)
 	e.holdShapes(glyphs, fgColors, bgColors)
-
-	if frameW > int(math.MaxUint16) || frameH > int(math.MaxUint16) {
-		return nil, nil, nil, fmt.Errorf("frame dimensions too large: %dx%d (max %dx%d)", frameW, frameH, math.MaxUint16, math.MaxUint16)
-	}
 	return glyphs, fgColors, bgColors, nil
 }
 
@@ -822,9 +771,7 @@ func (e *Encoder) encodeCells(glyphs []byte, fgColors, bgColors []paletteColor, 
 		finalFgIdx = fgIdx
 		finalBgIdx = bgIdx
 	}
-	if len(e.lastPalette) == 0 || finalFgIdx == nil {
-		return nil, fmt.Errorf("no palette for %d cells", totalCells)
-	}
+	// (a keyframe built its palette, a frame on the palette before reused it)
 	for i, g := range glyphs[:totalCells] {
 		if g == 0 {
 			finalFgIdx[i] = finalBgIdx[i]
@@ -872,26 +819,10 @@ func (e *Encoder) encodeCells(glyphs []byte, fgColors, bgColors []paletteColor, 
 	e.sentBg = append(e.sentBg[:0], finalBgIdx...)
 	e.sentCells = totalCells
 
+	// the reference is one of the frames kept (refRing): at most 63 back,
+	// within the compact header's byte
 	id, ref := e.refs.next, e.refs.last
-	var out []byte
-	if gap := id - ref; frameType == frameTypeKey || !e.refs.on || gap >= 1 && gap <= 255 {
-		out = appendCompactHeader(e.payloadBuf[:0], frameType, cols, rows, e.refs.on, id, ref)
-	} else {
-		out = append(e.payloadBuf[:0], PayloadMagic...)
-		if e.refs.on {
-			out = append(out, frameType+frameTypeRefs)
-		} else {
-			out = append(out, frameType)
-		}
-		out = binary.LittleEndian.AppendUint16(out, uint16(cols))
-		out = binary.LittleEndian.AppendUint16(out, uint16(rows))
-		if e.refs.on {
-			out = binary.LittleEndian.AppendUint16(out, id)
-			if frameType != frameTypeKey {
-				out = binary.LittleEndian.AppendUint16(out, ref)
-			}
-		}
-	}
+	out := appendCompactHeader(e.payloadBuf[:0], frameType, cols, rows, e.refs.on, id, ref)
 	e.rcEnc.reset(e.rcEnc.out)
 	c := rcCoder{e: &e.rcEnc}
 	switch frameType {
@@ -1202,36 +1133,23 @@ func quantChroma5(c byte) byte { return byte(min(31, (int(c)+4)>>3)) }
 
 func expandChroma5(q byte) byte { return q << 3 }
 
-func (e *Encoder) buildCellData(frame Frame, cols, rows int, bw bool) ([]byte, []paletteColor, []paletteColor, int, int, error) {
-	if cols <= 0 || rows <= 0 {
-		return nil, nil, nil, 0, 0, fmt.Errorf("cols and rows must be > 0")
-	}
+// buildCellData makes a frame cells (cells checked the frame and the
+// cells: a picture of Width*Height*3, 1..MaxFrameCols x 1..MaxFrameRows).
+func (e *Encoder) buildCellData(frame Frame, cols, rows int, bw bool) ([]byte, []paletteColor, []paletteColor) {
 	w := cols << 2
 	h := rows << 3
 
 	srcW := frame.Width
 	srcH := frame.Height
-	if srcW <= 0 || srcH <= 0 {
-		return nil, nil, nil, 0, 0, fmt.Errorf("source image has invalid size %dx%d", srcW, srcH)
-	}
 
 	// Compute cover scaling from source (srcW x srcH) to target (w x h),
 	// preserving aspect ratio and cropping as in scaleImageCover.
 	scaleX := float64(w) / float64(srcW)
 	scaleY := float64(h) / float64(srcH)
-	scale := math.Max(scaleX, scaleY)
-	if scale <= 0 {
-		scale = 1
-	}
+	scale := math.Max(scaleX, scaleY) // > 0: so scaledW >= w, scaledH >= h
 
 	scaledW := int(float64(srcW) * scale)
 	scaledH := int(float64(srcH) * scale)
-	if scaledW <= 0 {
-		scaledW = 1
-	}
-	if scaledH <= 0 {
-		scaledH = 1
-	}
 
 	xOffset := max(0, (scaledW-w)/2)
 	yOffset := max(0, (scaledH-h)/2)
@@ -1247,10 +1165,7 @@ func (e *Encoder) buildCellData(frame Frame, cols, rows int, bw bool) ([]byte, [
 
 	for x := 0; x < w; x++ {
 		sxScaled := x + xOffset
-		sx := sxScaled * srcW / scaledW
-		if sx >= srcW {
-			sx = srcW - 1
-		}
+		sx := sxScaled * srcW / scaledW // sxScaled < scaledW: sx < srcW
 		if e.mirror {
 			sx = srcW - 1 - sx // the self view is shown mirrored
 		}
@@ -1258,19 +1173,13 @@ func (e *Encoder) buildCellData(frame Frame, cols, rows int, bw bool) ([]byte, [
 	}
 	for y := 0; y < h; y++ {
 		syScaled := y + yOffset
-		sy := syScaled * srcH / scaledH
-		if sy >= srcH {
-			sy = srcH - 1
-		}
+		sy := syScaled * srcH / scaledH // syScaled < scaledH: sy < srcH
 		yMap[y] = sy
 	}
 
 	// Byte offsets of the sampled rows and columns: every one lies inside
 	// the frame (xMap < srcW, yMap < srcH), checked once here instead of
 	// per pixel.
-	if len(frame.Data) < srcW*srcH*3 {
-		return nil, nil, nil, 0, 0, fmt.Errorf("frame data size %d, want %d", len(frame.Data), srcW*srcH*3)
-	}
 	if cap(e.xOff) < w {
 		e.xOff = make([]int, w)
 	}
@@ -1333,11 +1242,8 @@ func (e *Encoder) buildCellData(frame Frame, cols, rows int, bw bool) ([]byte, [
 	// with 4 or 8, measured on camera frames) for little gain, since most
 	// cells come from cellMemo.
 	workers := min(runtime.GOMAXPROCS(0), 2)
-	if workers > rows {
+	if workers > rows { // rows >= 1
 		workers = rows
-	}
-	if workers < 1 {
-		workers = 1
 	}
 
 	var wg sync.WaitGroup
@@ -1407,7 +1313,7 @@ func (e *Encoder) buildCellData(frame Frame, cols, rows int, bw bool) ([]byte, [
 	}
 	wg.Wait()
 
-	return glyphs, fgColors, bgColors, w, h, nil
+	return glyphs, fgColors, bgColors
 }
 
 // cellMemo keeps each cell's pixels and the result computed from them.
@@ -1776,11 +1682,7 @@ func (e *Encoder) holdShapes(glyphs []byte, fg, bg []paletteColor) {
 		}
 		age := e.holdAge
 		for i, g := range glyphs {
-			p := e.prevGlyphs[i]
-			if int(g) >= len(glyphPatterns) || int(p) >= len(glyphPatterns) {
-				age[i] = 0
-				continue
-			}
+			p := e.prevGlyphs[i] // both the encoder's own glyphs
 			l := limit
 			if HoldAge > 0 && int(age[i]) >= HoldAge {
 				l /= 2

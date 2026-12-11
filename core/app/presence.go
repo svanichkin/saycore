@@ -33,7 +33,6 @@ const (
 	// presenceStartEvery: the mesh is still finding its routes, and a device
 	// not reached at once turns green seconds later, not 30. Each is given
 	// longer to answer then: a first connection takes some 5 s, at times 10.
-	presenceStartup      = time.Minute
 	presenceStartEvery   = 5 * time.Second
 	presenceStartTimeout = 10 * time.Second
 	// The relay is asked once about each device (whether it is a phone it
@@ -44,6 +43,11 @@ const (
 	phonesTimeout = 20 * time.Second
 	// wakeAsk bounds asking the relay as a call to an unknown device begins.
 	wakeAsk = 8 * time.Second
+)
+
+var (
+	presenceStartup = time.Minute // (a test's own: Say long started)
+	which           = relay.Which // asks the relay (a test's own relay)
 )
 
 // WatchPresence asks round after round until ctx ends (probe: whether Say
@@ -61,12 +65,7 @@ func (a *App) WatchPresence(ctx context.Context, probe func(host string, port in
 			return
 		case <-t.C:
 		case <-a.presenceKick: // the contacts came or changed
-			if !t.Stop() {
-				select {
-				case <-t.C:
-				default:
-				}
-			}
+			t.Stop() // nothing stale is received after it (Go 1.23's timers)
 		}
 		if !tcp.InCall() {
 			wait := PresenceTimeout
@@ -104,10 +103,7 @@ func (a *App) AskPresence(probe func(host string, port int) bool) {
 			if d.Host == "" || d.Host == sn.Self || seen[d.Host] {
 				continue
 			}
-			seen[d.Host] = true
-			if d.Port == 0 {
-				d.Port = contacts.DefaultPort
-			}
+			seen[d.Host] = true // its port: DefaultPort when the card names none
 			devs = append(devs, d)
 		}
 	}
@@ -180,7 +176,7 @@ func (a *App) askPhones(self string, devs []contacts.Device) {
 		ctx, cancel := context.WithTimeout(context.Background(), phonesTimeout)
 		defer cancel()
 		reached := false
-		got, err := relay.Which(ctx, func(host string, port int) (net.Conn, error) {
+		got, err := which(ctx, func(host string, port int) (net.Conn, error) {
 			c, err := dial(host, port)
 			reached = err == nil
 			return c, err
@@ -272,7 +268,7 @@ func (a *App) ToWake(ctx context.Context, ds []contacts.Device) []bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, wakeAsk)
 	defer cancel()
-	got, err := relay.Which(ctx, dial, a.store.Snapshot().Self, ask)
+	got, err := which(ctx, dial, a.store.Snapshot().Self, ask)
 	if errors.Is(err, relay.ErrUnavailable) {
 		return wake
 	}

@@ -15,7 +15,7 @@ var ErrPeerBusy = errors.New("peer is busy with another call")
 
 // callTakeoverWait bounds how long a reconnecting peer waits for its previous,
 // stale call to release the media session.
-const callTakeoverWait = 5 * time.Second
+var callTakeoverWait = 5 * time.Second // (a test's own: shorter)
 
 // activeCall is the call currently owning the UDP socket, devices and UI.
 type activeCall struct {

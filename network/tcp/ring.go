@@ -26,6 +26,13 @@ const (
 	ringTimeout = 30 * time.Second
 )
 
+// ringWait is how long a caller waits for the answer; the callee rings
+// ringGrace longer, the caller's end to come first. (A test's own.)
+var (
+	ringWait  = ringTimeout
+	ringGrace = 5 * time.Second
+)
+
 var (
 	// ErrDeclined: the one called declined the call.
 	ErrDeclined = errors.New("the call was declined")
@@ -82,7 +89,7 @@ func awaitAnswer(conn net.Conn, br *bufio.Reader, ring RingHook, who, host strin
 		_ = conn.SetReadDeadline(time.Time{})
 	}()
 
-	timer := time.NewTimer(ringTimeout + 5*time.Second)
+	timer := time.NewTimer(ringWait + ringGrace)
 	defer timer.Stop()
 	select {
 	case c := <-answer:

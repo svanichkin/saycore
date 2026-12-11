@@ -107,9 +107,7 @@ func SquareOf(img image.Image) []byte {
 
 func squareJPEG(img image.Image) []byte {
 	var b bytes.Buffer
-	if jpeg.Encode(&b, img, &jpeg.Options{Quality: 85}) != nil {
-		return nil
-	}
+	_ = jpeg.Encode(&b, img, &jpeg.Options{Quality: 85}) // into memory, PhotoSide square: no error
 	return b.Bytes()
 }
 
@@ -151,7 +149,7 @@ func (s *Store) photoData(p *Person) []byte {
 	case p.photoTag == "":
 		return nil
 	case p.osPhoto:
-		return readOSPhoto(p.UID)
+		return s.sys.photo(p.UID)
 	case p.c != nil:
 		return p.c.photoData()
 	}

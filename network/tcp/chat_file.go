@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/svanichkin/saycore/core/chat"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -204,8 +205,11 @@ const (
 )
 
 // fileResultTimeout bounds how long the sender waits for the receiver to
-// confirm a file after the last chunk was written.
-const fileResultTimeout = 60 * time.Second
+// confirm a file after the last chunk was written (a test's own: shorter).
+var fileResultTimeout = 60 * time.Second
+
+// openFile opens a file to send (a test's own).
+var openFile = func(path string) (fs.File, error) { return os.Open(path) }
 
 type fileResult struct {
 	saved bool
@@ -309,9 +313,7 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 		n, err := f.file.Write(chunk)
 		f.received += int64(n)
 		chat.Receiving(f.name, f.received, f.total)
-		if err == nil && n != len(chunk) {
-			err = io.ErrShortWrite
-		}
+		// (a file's Write says why whenever it writes less)
 		if err != nil {
 			closeIncoming(incoming)
 			fail(f.id, f.name, err.Error())
@@ -375,7 +377,7 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 		chat.FinishSending(chat.File{Name: name, State: chat.FileFailed, Total: size, Reason: reason, AtPeer: atPeer})
 	}
 
-	f, err := os.Open(path)
+	f, err := openFile(path)
 	if err != nil {
 		fail(err.Error(), false)
 		return

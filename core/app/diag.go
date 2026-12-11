@@ -127,18 +127,18 @@ func (a *App) CheckDiag() {
 // by these lines opened before) is an answer too.
 func relayAnswers(ctx context.Context, dial relay.DialFunc, self string) error {
 	for {
-		_, err := relay.Which(ctx, dial, self, []string{self})
+		_, err := which(ctx, dial, self, []string{self})
 		var refused relay.Refused
 		if err == nil || errors.As(err, &refused) {
 			return nil
+		}
+		if errors.Is(err, relay.ErrUnavailable) { // this build cannot ask
+			return err
 		}
 		select {
 		case <-ctx.Done():
 			return err
 		case <-time.After(time.Second):
-		}
-		if errors.Is(err, relay.ErrUnavailable) {
-			return err
 		}
 	}
 }

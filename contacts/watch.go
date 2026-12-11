@@ -11,8 +11,11 @@ import (
 // (FSEvents/kqueue on macOS and the BSDs, inotify on Linux,
 // ReadDirectoryChangesW on Windows; none on Plan 9: an error, and the book
 // changes there only by Say's own writes).
+// newWatcher is fsnotify's (a test's own).
+var newWatcher = fsnotify.NewWatcher
+
 func watchFolder(dir string, changed func()) (stop func(), err error) {
-	w, err := fsnotify.NewWatcher()
+	w, err := newWatcher()
 	if err != nil {
 		return func() {}, err
 	}
@@ -21,19 +24,13 @@ func watchFolder(dir string, changed func()) (stop func(), err error) {
 		return func() {}, err
 	}
 	go func() {
-		for {
-			select {
-			case ev, ok := <-w.Events:
-				if !ok {
-					return
-				}
-				if strings.HasSuffix(strings.ToLower(ev.Name), ".vcf") {
-					go changed() // never holding up the watcher (changed takes the store's lock)
-				}
-			case _, ok := <-w.Errors:
-				if !ok {
-					return
-				}
+		for range w.Errors { // read, or the watcher waits; nothing to do
+		}
+	}()
+	go func() {
+		for ev := range w.Events {
+			if strings.HasSuffix(strings.ToLower(ev.Name), ".vcf") {
+				go changed() // never holding up the watcher (changed takes the store's lock)
 			}
 		}
 	}()

@@ -385,22 +385,15 @@ func (r *Request) Accept() (*Call, error) {
 	if !r.decide(decision{call: c}) {
 		return nil, ErrDecided
 	}
-	select {
-	case <-c.started:
-		if c.startErr != nil {
-			return nil, c.startErr
-		}
-		return c, nil
-	case <-r.gone:
-		select {
-		case <-c.started: // it began all the same: it ends by itself if the line is dead
-			if c.startErr == nil {
-				return c, nil
-			}
-		default:
-		}
-		return nil, ErrCallerHungUp
+	// The handshake has it now: it starts the call, or gives up (the
+	// caller gone, no decision in time, the service stopping) and says so
+	// (close): either way started is closed. A call begun with its caller
+	// just gone ends by itself on the dead line.
+	<-c.started
+	if c.startErr != nil {
+		return nil, c.startErr
 	}
+	return c, nil
 }
 
 // Reject refuses the call; the caller is told code and reason (a SIP-like

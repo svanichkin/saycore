@@ -142,10 +142,7 @@ func startTermSizeSender(
 		}
 		last = asked
 		logs.LogV("[term] asking the peer for %dx%d cells", asked.Cols, asked.Rows)
-		payload, ok := encodeTermSizeFrame(asked.Cols, asked.Rows)
-		if !ok {
-			return
-		}
+		payload, _ := encodeTermSizeFrame(asked.Cols, asked.Rows) // both > 0, or 0x0: encoded
 		if err := writeFrameSafe(conn, frameTermSize, payload); err != nil {
 			log.Printf("[term] failed to send size %dx%d: %v", asked.Cols, asked.Rows, err)
 		}

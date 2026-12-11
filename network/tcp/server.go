@@ -20,15 +20,15 @@ import (
 // shuts down the listener and stops accepting new connections.
 // nameOf names a caller by its address ("": the name it gives); ring asks
 // the user about a call ringing (nil: calls are declined).
-func StartSignalServerTCP(ln net.Listener, nameOf func(host string) string, ring RingHook, listenPort int, termSync *TermSizeSync, mediaFactory MediaSessionFactory) (func() error, error) {
-	stop := make(chan struct{})
+func StartSignalServerTCP(ln net.Listener, nameOf func(host string) string, ring RingHook, listenPort int, termSync *TermSizeSync, mediaFactory MediaSessionFactory) (stop func() error) {
+	stopped := make(chan struct{})
 	owner := calls
 	go func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				select {
-				case <-stop:
+				case <-stopped:
 					return
 				default:
 				}
@@ -52,11 +52,11 @@ func StartSignalServerTCP(ln net.Listener, nameOf func(host string) string, ring
 	}()
 
 	return func() error {
-		close(stop)
+		close(stopped)
 		err := ln.Close()
 		owner.hangupActive() // end the current call, telling the peer
 		return err
-	}, nil
+	}
 }
 
 // serverHandleIncoming processes a single accepted P2P control connection.

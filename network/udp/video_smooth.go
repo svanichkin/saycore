@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/svanichkin/Babe/pkg/babe"
+	"github.com/svanichkin/babe/pkg/babe"
 	"github.com/svanichkin/saycore/codec"
 )
 
@@ -114,7 +114,6 @@ func newSmoothCoders() (*babe.Encoder, *babe.Decoder) {
 	e := babe.NewEncoder()
 	d := babe.NewDecoder()
 	e.Mode = babe.ModeSplit
-	e.LumaSplit, e.ChromaSplit, e.JointSplit = true, true, true
 	e.BTCLeaves, e.BTCFine, e.Fast, e.Blend = true, true, true, true
 	e.NoScreen = true
 	// One thread: a frame this small is coded in some 13 ms (352x288, q40)

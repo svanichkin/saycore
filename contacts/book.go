@@ -136,7 +136,8 @@ type Book struct {
 	Me     string    // our card's UID: its file marked "me" (a folder)
 	Timing string    // how long the system's book took to read, by stage (the log)
 
-	os bool // the system's address book
+	os  bool   // the system's address book
+	sys osBook // how it is reached (os)
 }
 
 // Load reads every .vcf file in dir (not its subfolders). A missing
@@ -430,7 +431,7 @@ func typeLabel(t string) string {
 // other lines kept.
 func (b *Book) Save(p *Person) error {
 	if b.os {
-		if err := saveOS(p); err != nil {
+		if err := b.sys.save(p); err != nil {
 			return err
 		}
 		return nil

@@ -89,12 +89,16 @@ import (
 //	   of money is DECLINED code=402, and a service's STATE may carry
 //	   balance= and unit=; a service of 21 closes an account request
 //	   unanswered, and calls go as in 21
+//	23 the smooth video is Babe's of 2026-12-11 (module github.com/svanichkin/
+//	   babe): its BSP1 bands no longer carry the retired film grain and
+//	   least-side bits, so nothing of a peer before 23 could be shown, nor
+//	   of ours to it: 23 is the oldest talked to
 //
 // Peers from MinProtocolVersion on are accepted: the video formats of
 // older ones are gone.
 const (
-	ProtocolVersion    = 22
-	MinProtocolVersion = 19
+	ProtocolVersion    = 23
+	MinProtocolVersion = 23
 )
 
 // incompatibleReply answers a HELLO from a peer this build cannot talk to.

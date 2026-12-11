@@ -32,6 +32,7 @@ func NotePeerVideoCtl(msg []byte) {
 			return
 		default:
 		}
+		meanwhile() // the reader may take one now
 		select {
 		case <-videoCtlIn:
 		default:
@@ -41,3 +42,7 @@ func NotePeerVideoCtl(msg []byte) {
 
 // PeerVideoCtl delivers the peer's video control messages to the sender.
 func PeerVideoCtl() <-chan []byte { return videoCtlIn }
+
+// meanwhile runs between a full queue's try and its oldest dropped (a
+// test's own takes the queue's messages there, as the reader may).
+var meanwhile = func() {}

@@ -31,6 +31,9 @@ func FixFolder(dir string) {
 // FolderFixed reports whether the folder of cards is the app's own.
 func FolderFixed() bool { return fixed.Load() != nil }
 
+// goos is the system Say runs on (a test's own).
+var goos = runtime.GOOS
+
 // DefaultFolder is the folder of cards when nothing was chosen (made when
 // a card is first written to it).
 func DefaultFolder() string {
@@ -38,7 +41,7 @@ func DefaultFolder() string {
 		return *d
 	}
 	home, _ := os.UserHomeDir()
-	switch runtime.GOOS {
+	switch goos {
 	case "windows":
 		return filepath.Join(home, "Contacts") // the Contacts folder Windows gives every user
 	case "plan9":
@@ -64,7 +67,7 @@ func (s *Store) sourceLocked() string {
 	if s.settings.Source != "" || s.settings.Dir != "" {
 		return s.settings.Source
 	}
-	if OSBookAvailable() && OSBookStatus() != Denied {
+	if s.sys.available() && s.sys.status() != Denied {
 		return "os"
 	}
 	return ""

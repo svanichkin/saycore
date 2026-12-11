@@ -173,12 +173,12 @@ func TestListen(t *testing.T) {
 		t.Fatalf("a port taken: %v", err)
 	}
 	stopCalls()
-	udpBusy, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port+1)))
+	udpBusy, err := net.ListenPacket("udp", "127.0.0.1:0") // a port of ours for sure
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer udpBusy.Close()
-	if err := ListenOn(ev, port+1); err == nil || errors.Is(err, ErrCallsOutOnly) {
+	if err := ListenOn(ev, udpBusy.LocalAddr().(*net.UDPAddr).Port); err == nil || errors.Is(err, ErrCallsOutOnly) {
 		t.Fatalf("the media's port taken: %v", err)
 	}
 }

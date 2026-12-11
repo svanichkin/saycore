@@ -451,27 +451,20 @@ func mosaic(ycc []byte, w, h int, r Box) {
 	for ty := y0 / cube * cube; ty < y1; ty += cube {
 		for tx := x0 / cube * cube; tx < x1; tx += cube {
 			ax, ay, bx, by := max(tx, x0), max(ty, y0), min(tx+cube, x1), min(ty+cube, y1)
+			// every cube holds some of the box (it begins at or before
+			// x0, y0), and a level box holds all its pixels
 			var sum [3]int
-			n := 0
+			n := (bx - ax) * (by - ay)
 			for y := ay; y < by; y++ {
 				for x := ax; x < bx; x++ {
-					if !in(x, y) {
-						continue
-					}
-					n++
 					q := ycc[3*(y*w+x):]
 					sum[0], sum[1], sum[2] = sum[0]+int(q[0]), sum[1]+int(q[1]), sum[2]+int(q[2])
 				}
 			}
-			if n == 0 {
-				continue
-			}
 			c := [3]byte{byte(sum[0] / n), byte(sum[1] / n), byte(sum[2] / n)}
 			for y := ay; y < by; y++ {
 				for x := ax; x < bx; x++ {
-					if in(x, y) {
-						copy(ycc[3*(y*w+x):], c[:])
-					}
+					copy(ycc[3*(y*w+x):], c[:])
 				}
 			}
 		}

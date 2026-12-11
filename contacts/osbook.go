@@ -49,8 +49,26 @@ type osBookData struct {
 	Error       string     `json:"error"`
 }
 
+// sys is the system's address book as Say reaches it (osbook_*.go; a
+// test's own, so that tests never touch the user's).
+var sys = osBook{OSBookAvailable, OSBookStatus, OSBookAccess, readOS, readOSMe, writeOS, readOSPhoto, watchSystem}
+
+// osBook reaches the system's book; a store keeps the one it was made with.
+type osBook struct {
+	available func() bool
+	status    func() int
+	access    func() bool
+	read      func() ([]byte, error)
+	me        func() (string, error)
+	write     func(in []byte) ([]byte, error)
+	photo     func(id string) []byte
+	watch     func(changed func()) (stop func())
+}
+
 // SystemBook is an empty book of the system's (while it is read).
-func SystemBook() *Book { return &Book{os: true} }
+func SystemBook() *Book { return sys.book() }
+
+func (o osBook) book() *Book { return &Book{os: true, sys: o} }
 
 // System reports whether the book is the system's.
 func (b *Book) System() bool { return b.os }
@@ -58,19 +76,21 @@ func (b *Book) System() bool { return b.os }
 // SystemMe is the card the system has as ours ("My Card"; "" for none):
 // offered when no card has this Say's address yet. Contacts takes seconds
 // for it.
-func SystemMe() (string, error) { return readOSMe() }
+func SystemMe() (string, error) { return sys.me() }
 
 // LoadOS reads the system's address book.
-func LoadOS() (*Book, error) {
-	data, err := readOS()
+func LoadOS() (*Book, error) { return sys.load() }
+
+func (o osBook) load() (*Book, error) {
+	data, err := o.read()
 	if err != nil {
-		return &Book{os: true}, err
+		return o.book(), err
 	}
 	var d osBookData
 	if err := json.Unmarshal(data, &d); err != nil {
-		return &Book{os: true}, err
+		return o.book(), err
 	}
-	b := &Book{os: true, Timing: "access " + accessTook.Round(time.Millisecond).String() + ", " + d.Timing}
+	b := &Book{os: true, sys: o, Timing: "access " + accessTook.Round(time.Millisecond).String() + ", " + d.Timing}
 	for _, op := range d.People {
 		p := &Person{UID: op.ID, Given: op.Given, Family: op.Family, Middle: op.Middle, Nick: op.Nick}
 		if op.Photo {
@@ -121,17 +141,14 @@ func sayIM(im osIM) (Device, bool) {
 // saveOS writes a person's names and Say addresses (links, under their
 // labels; Say's instant messaging addresses of before removed) to the
 // system's book (a new card when it has no id yet).
-func saveOS(p *Person) error {
+func (o osBook) save(p *Person) error {
 	was := p.UID // the card as the book lists it (a unified card's id)
 	op := osPerson{ID: p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Image: p.newPhoto}
 	for _, d := range p.Devices {
 		op.URL = append(op.URL, osURL{Label: d.Label, URL: d.uri()})
 	}
-	in, err := json.Marshal(op)
-	if err != nil {
-		return err
-	}
-	out, err := writeOS(in)
+	in, _ := json.Marshal(op) // strings and bytes: no error
+	out, err := o.write(in)
 	if err != nil {
 		return err
 	}

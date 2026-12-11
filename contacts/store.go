@@ -39,6 +39,7 @@ type Store struct {
 	changed func() // a new snapshot
 	unwatch func()
 	settle  *time.Timer // changes told come in bursts: read once they settle
+	sys     osBook      // the system's book as reached when made
 }
 
 // Snapshot is the address book at a moment, not to be changed: the menu
@@ -80,7 +81,7 @@ func NewStore(path, dir, kind string, port int, changed func()) *Store {
 			log.Printf("[contacts] settings: %v", err)
 		}
 	}
-	s := &Store{settings: st, port: port, kind: kind, changed: changed, book: &Book{}}
+	s := &Store{settings: st, port: port, kind: kind, changed: changed, book: &Book{}, sys: sys}
 	s.pending = s.loadPending()
 	s.mu.Lock()
 	s.readLocked()
@@ -222,13 +223,13 @@ func (s *Store) readLocked() {
 	case s.sourceLocked() == "os" && s.needAccessLocked():
 		// The system's book by default, not asked for yet: asked when the
 		// contacts are first opened (AskAccess), not at start.
-		s.book, s.ready = SystemBook(), true
+		s.book, s.ready = s.sys.book(), true
 		s.publishLocked()
 	case s.sourceLocked() == "os":
 		s.loads++
 		gen := s.loads
 		if !s.book.os {
-			s.book, s.ready, s.sysMe = SystemBook(), false, ""
+			s.book, s.ready, s.sysMe = s.sys.book(), false, ""
 		}
 		s.publishLocked()
 		go s.readSystem(gen)
@@ -247,7 +248,7 @@ func (s *Store) readLocked() {
 // (Contacts takes seconds for it: the cards are shown meanwhile).
 func (s *Store) readSystem(gen int) {
 	start := time.Now()
-	b, err := LoadOS()
+	b, err := s.sys.load()
 	if err != nil {
 		log.Printf("[contacts] the system's address book: %v", err)
 	}
@@ -261,7 +262,7 @@ func (s *Store) readSystem(gen int) {
 	s.publishLocked()
 	s.mu.Unlock()
 	start = time.Now()
-	id, err := SystemMe()
+	id, err := s.sys.me()
 	if err != nil {
 		return
 	}
@@ -296,7 +297,7 @@ func (s *Store) watchLocked() {
 	}
 	switch {
 	case s.sourceLocked() == "os":
-		s.unwatch = watchSystem(reread)
+		s.unwatch = s.sys.watch(reread)
 	default:
 		// A folder not made yet is followed once a card is written to it
 		// (updateLocked).
@@ -314,7 +315,7 @@ func (s *Store) watchLocked() {
 // needAccessLocked: the system's book is where the contacts are by
 // default, and the user was not asked for it yet.
 func (s *Store) needAccessLocked() bool {
-	return s.settings.Source == "" && s.settings.Dir == "" && OSBookAvailable() && OSBookStatus() == NotAsked
+	return s.settings.Source == "" && s.settings.Dir == "" && s.sys.available() && s.sys.status() == NotAsked
 }
 
 // AskAccess asks the user for the system's book (the contacts opened the
@@ -327,7 +328,7 @@ func (s *Store) AskAccess() {
 	if !need {
 		return
 	}
-	OSBookAccess() // the system asks (and waits for the user)
+	s.sys.access() // the system asks (and waits for the user)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.readLocked()
@@ -353,7 +354,7 @@ func (s *Store) UseFolder(dir string) error {
 // UseSystem makes the system's book where the contacts come from (the
 // system asks the user for access the first time).
 func (s *Store) UseSystem() error {
-	if !OSBookAccess() {
+	if !s.sys.access() {
 		return ErrNoAccess
 	}
 	s.mu.Lock()
@@ -532,9 +533,6 @@ func (s *Store) updateLocked(uid string, f func(p *Person)) (string, error) {
 		p = q.Clone()
 	}
 	f(p)
-	if s.book.Dir == "" && !s.book.os {
-		s.book.Dir = s.dirLocked() // the folder by default: made by this write
-	}
 	if err := s.book.Save(p); err != nil {
 		log.Printf("[contacts] a card not written: %v", err)
 		return p.UID, err
@@ -574,7 +572,8 @@ func (s *Store) takeAsMeLocked(uid string) error {
 			err = e
 		}
 	} else {
-		s.readLocked() // the card's file as written now
+		// marked before the book is read again: read with the old card
+		// still marked, this device would be put back on it (ensureLocked)
 		if p := s.book.ByUID(uid); p != nil {
 			if e := s.book.SetMe(p); e != nil {
 				log.Printf("[contacts] our card's file not marked: %v", e)

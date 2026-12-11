@@ -43,15 +43,15 @@ Fields every side sends:
 
 | Field | Meaning |
 | --- | --- |
-| `proto=21` | its protocol version |
-| `min=19` | the oldest version it talks to |
+| `proto=23` | its protocol version |
+| `min=23` | the oldest version it talks to |
 | `codec=amrnb` | the codec of the voice it sends |
 | `video=0` | no video: a voice call |
 
 The caller's line:
 
 ```
-HELLO Anna\tproto=21 min=19 app=3.1.0 codec=amrnb video=0 dial=%2B79001234567
+HELLO Anna\tproto=23 min=23 app=3.1.0 codec=amrnb video=0 dial=%2B79001234567
 ```
 
 | Field | Meaning |
@@ -65,9 +65,9 @@ The service replies, in order:
 2. Either `OK` (the call is on) or `DECLINED` (refused), then the reason.
 
 ```
-RING Phone\tproto=21 min=19 svc=phone video=0 codec=amrnb
-OK Phone\tproto=21 min=19 svc=phone video=0 codec=amrnb
-DECLINED Phone\tproto=21 min=19 svc=phone video=0 codec=amrnb code=404 reason=no%20such%20number
+RING Phone\tproto=23 min=23 svc=phone video=0 codec=amrnb
+OK Phone\tproto=23 min=23 svc=phone video=0 codec=amrnb
+DECLINED Phone\tproto=23 min=23 svc=phone video=0 codec=amrnb code=404 reason=no%20such%20number
 ```
 
 | Field | Meaning |
@@ -79,7 +79,7 @@ DECLINED Phone\tproto=21 min=19 svc=phone video=0 codec=amrnb code=404 reason=no
 Other replies:
 
 - `INCOMPATIBLE …` (the line has the service's fields) to a caller whose
-  version it cannot talk to (`proto` below 19), and close.
+  version it cannot talk to (`proto` below 23), and close.
 - A presence probe, the line `PING`, is answered with
   `PONG <app> <protocol>` and the connection closed: that is how Say shows a
   contact online.
@@ -238,11 +238,9 @@ with the reason first.
 A service of protocol 21 closes an account request without an answer:
 the app takes it for a service that keeps no accounts.
 
-A Say of protocol 19 or 20 calling a service sends no `dial=` and is
-refused with code 400. It ignores `svc=`, `code=`, `reason=` and frame
-`0x14`, so it would show a refusal as a plain decline. A service must not
-answer such a caller with `OK`: it would not know it is talking to a
-service.
+A Say before protocol 23 is answered `INCOMPATIBLE`: its video format
+is gone. A caller that sends no `dial=` is refused with code 400; a service
+must not answer it with `OK`.
 
 ## Package gate
 

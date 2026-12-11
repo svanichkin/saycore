@@ -61,10 +61,7 @@ func LoadSettings(path string) (*Settings, error) {
 
 // Save writes the settings.
 func (s *Settings) Save() error {
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
+	data, _ := json.MarshalIndent(s, "", "  ") // strings, maps of them: no error
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
 		return err

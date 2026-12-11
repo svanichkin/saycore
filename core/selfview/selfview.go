@@ -128,10 +128,17 @@ func isPlain() bool {
 }
 
 // How often the camera's need is looked at, and how long a camera that
-// would not start is left before it is asked again.
-const (
+// would not start is left before it is asked again (a test's shorter).
+var (
 	checkEvery = 250 * time.Millisecond
 	retryAfter = 3 * time.Second
+)
+
+// startCamera is the camera's frames (device.StartCameraStream); inCall,
+// whether a call is on (tcp.InCall): a test's own.
+var (
+	startCamera = device.StartCameraStream
+	inCall      = tcp.InCall
 )
 
 // Watch gives f our picture (Y Cb Cr packed, as the camera's, not
@@ -194,7 +201,7 @@ func tell(f codec.Frame) {
 // run keeps the camera on while watched and no call is on.
 func run() {
 	for watched() {
-		if tcp.InCall() {
+		if inCall() {
 			time.Sleep(checkEvery)
 			continue
 		}
@@ -208,7 +215,7 @@ func run() {
 // would not start.
 func camera() bool {
 	ctx, cancel := context.WithCancel(context.Background())
-	frames, err := device.StartCameraStream(ctx)
+	frames, err := startCamera(ctx)
 	if err != nil {
 		cancel()
 		log.Printf("[ghost] the settings' camera: %v", err)
@@ -222,7 +229,7 @@ func camera() bool {
 		log.Printf("[ghost] the settings' camera off")
 	}()
 	eyes := ghost.NewEyes()
-	eyes.Noise = func(w, h int) []byte { return snow.Pixels(w, h, time.Now()).Y }
+	eyes.Noise = noise
 	start := time.Now()
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
@@ -232,15 +239,15 @@ func camera() bool {
 			if !has() {
 				return true // run ends on its own check
 			}
-			if tcp.InCall() {
+			if inCall() {
 				return true
 			}
 		case f, ok := <-frames:
 			if !ok {
 				return true
 			}
-			if f.Data == nil {
-				continue
+			if len(f.Data) < 3*f.Width*f.Height {
+				continue // cut short: skipped
 			}
 			if isPlain() {
 				tell(shown(codec.Frame{Data: f.Data, Width: f.Width, Height: f.Height}))
@@ -260,3 +267,7 @@ func camera() bool {
 		}
 	}
 }
+
+// noise is the snow's brightness, w x h: what a lost face's picture breaks
+// into (ghost.Eyes.Noise).
+func noise(w, h int) []byte { return snow.Pixels(w, h, time.Now()).Y }

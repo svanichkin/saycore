@@ -52,8 +52,11 @@ func ParseDialTarget(raw string, defPort int) (string, int, error) {
 }
 
 // HostnameOr returns the system hostname or the provided default string on failure.
+// hostname is os.Hostname (a test's own fails).
+var hostname = os.Hostname
+
 func HostnameOr(def string) string {
-	h, err := os.Hostname()
+	h, err := hostname()
 	if err != nil || h == "" {
 		return def
 	}

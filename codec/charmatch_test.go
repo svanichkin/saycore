@@ -149,10 +149,7 @@ func TestEncoderCellsMatchReference(t *testing.T) {
 		}
 		for _, bw := range []bool{false, true} {
 			var e Encoder
-			glyphs, fg, bg, _, _, err := e.buildCellData(frame, tc.cols, tc.rows, bw)
-			if err != nil {
-				t.Fatal(err)
-			}
+			glyphs, fg, bg := e.buildCellData(frame, tc.cols, tc.rows, bw)
 			wantG, wantFg, wantBg := referenceCells(frame, tc.cols, tc.rows, bw)
 			for i := range wantG {
 				if glyphs[i] != wantG[i] || fg[i] != wantFg[i] || bg[i] != wantBg[i] {
@@ -170,7 +167,7 @@ func BenchmarkBuildCellData(b *testing.B) {
 	var e Encoder
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		if _, _, _, _, _, err := e.buildCellData(frame, 98, 58, false); err != nil {
+		if _, _, _, err := e.cells(frame, 98, 58); err != nil {
 			b.Fatal(err)
 		}
 	}

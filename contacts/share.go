@@ -65,9 +65,12 @@ func (s *Store) myCard(photo bool) []byte {
 	return []byte(b.String())
 }
 
+// hostname is the system's (a test's own).
+var hostname = os.Hostname
+
 // hostName is the computer's name, its local domain off ("Say" without one).
 func hostName() string {
-	h, err := os.Hostname()
+	h, err := hostname()
 	if err != nil || h == "" {
 		return "Say"
 	}

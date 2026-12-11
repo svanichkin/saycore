@@ -30,14 +30,9 @@ func LogV(format string, args ...interface{}) {
 // message (log.LstdFlags | log.Lmicroseconds: "2006/01/02 15:04:05.000000 ").
 const prefixLen = len("2006/01/02 15:04:05.000000 ")
 
-// Writer is w for log.SetOutput: in a release build without the [debug] and
-// [trace] lines (log.Logger writes one line per Write).
-func Writer(w io.Writer) io.Writer {
-	if dbg.On {
-		return w
-	}
-	return filter{w}
-}
+// Writer (writer_release.go, writer_debug.go) is w for log.SetOutput: in a
+// release build without the [debug] and [trace] lines (log.Logger writes
+// one line per Write).
 
 type filter struct{ w io.Writer }
 

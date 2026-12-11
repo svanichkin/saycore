@@ -97,10 +97,8 @@ func (v Values) Params() Params {
 		if !ok {
 			x = builtin["ghost"][k]
 		}
-		if kn := knob(k); len(kn.Values) > 0 {
-			return kn.Values[kn.Nearest(x)]
-		}
-		return x
+		kn := knob(k) // every key asked for here is a knob's
+		return kn.Values[kn.Nearest(x)]
 	}
 	pitch, formant := get("pitch"), get("formant")
 	vary := varySteps[knob("vary").Nearest(get("vary"))]

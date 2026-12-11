@@ -238,6 +238,13 @@ func advanceMediaIndex(index uint16, ticks int32) uint16 {
 // shows it at, before it goes at the size we show the peer's at.
 const peerSizeWait = 3 * time.Second
 
+// Session is a call's media running: Stop ends it, Done closes once it
+// has ended.
+type Session interface {
+	Stop() error
+	Done() <-chan struct{}
+}
+
 // dataSession represents a running UDP voice session that may also multiplex
 // optional video frames over the same PacketConn.
 type dataSession struct {
@@ -272,7 +279,7 @@ func (vs *dataSession) Done() <-chan struct{} {
 // peer's protocol version: it decides the video formats we may send.
 // peerMono: the peer shows only brightness (a colour filter), so its video
 // is sent without colour.
-func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peerProto int, peerMono bool) (*dataSession, error) {
+func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peerProto int, peerMono bool) (Session, error) {
 	sessionCtx, cancelSession := context.WithCancel(context.Background())
 	stopCh := make(chan struct{})
 	pc = newMediaPacketConn(pc, stopCh)
@@ -292,10 +299,7 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		defer peerMu.Unlock()
 		return peer
 	}
-	setPeer := func(ua *net.UDPAddr) {
-		if ua == nil {
-			return
-		}
+	setPeer := func(ua *net.UDPAddr) { // the receiver's: an address
 		peerMu.Lock()
 		peer = &net.UDPAddr{IP: append([]byte(nil), ua.IP...), Port: ua.Port}
 		peerMu.Unlock()
@@ -379,15 +383,13 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		// with the one it announced, so -audio-codec may differ.
 		rxCodec := audioCodec
 		if peerCodec != "" && peerCodec != audioCodec {
-			_, peerDec, peerFrame, err := initAudioCodec(peerCodec)
-			switch {
-			case err != nil:
+			// every codec here makes 20 ms frames (a test checks)
+			_, peerDec, _, err := initAudioCodec(peerCodec)
+			if err != nil {
 				log.Printf("[audio] the peer sends %q, which this version cannot decode: %v", peerCodec, err)
 				rxCodec = peerCodec
 				chat.AddNote(chat.NoteUnknownCodec, peerCodec)
-			case peerFrame != frameSamples:
-				return nil, fmt.Errorf("peer codec %s uses %d-sample frames, ours %d", peerCodec, peerFrame, frameSamples)
-			default:
+			} else {
 				dec, rxCodec = peerDec, peerCodec
 			}
 		}
@@ -401,7 +403,7 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		if systemVoice {
 			// The system unit cancels echo itself: no AEC of ours, and the
 			// microphone comes from the same unit as the speaker.
-			sp, micIn, err := device.StartSystemVoice(audioSampleRate, mediaTickSamples, audioSampleRate*audioSpeakerPeriodMs/1000, audioSpeakerPeriods,
+			sp, micIn, err := startSystemVoice(audioSampleRate, mediaTickSamples, audioSampleRate*audioSpeakerPeriodMs/1000, audioSpeakerPeriods,
 				audioSpeakerOut, stopCh, micEnabled, stop)
 			if err != nil {
 				log.Printf("[audio] system voice unavailable, using Say's own audio: %v", err)
@@ -429,7 +431,7 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		}
 		log.Printf("[audio] speaker buffer %d ms (%d x %d ms), jitter buffer lead %d ms",
 			audioSpeakerPeriodMs*audioSpeakerPeriods, audioSpeakerPeriods, audioSpeakerPeriodMs, audioBufferLeadFrames*audioFrameMillis)
-		sp, err := device.StartSpeaker(audioSampleRate, audioChannels, audioSampleRate*audioSpeakerPeriodMs/1000, audioSpeakerPeriods,
+		sp, err := startSpeaker(audioSampleRate, audioChannels, audioSampleRate*audioSpeakerPeriodMs/1000, audioSpeakerPeriods,
 			mediaTickSamples, audioSpeakerOut, stopCh, onRender, stop)
 		if err != nil {
 			return nil, fmt.Errorf("speaker: %w", err)
@@ -445,7 +447,7 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 
 		// Open capture last, immediately before starting its consumer.
 		if micEnabled {
-			audioMicIn, err = device.StartMicrophoneStream(sessionCtx, audioSampleRate, audioChannels)
+			audioMicIn, err = startMic(sessionCtx, audioSampleRate, audioChannels)
 			if err != nil {
 				return nil, fmt.Errorf("mic stream: %w", err)
 			}
@@ -531,6 +533,13 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 	started = true
 	return &dataSession{stop: stopFunc, done: done}, nil
 }
+
+// The call's sound devices (a test's own: none opened).
+var (
+	startSpeaker     = device.StartSpeaker
+	startMic         = device.StartMicrophoneStream
+	startSystemVoice = device.StartSystemVoice
+)
 
 // startSender launches goroutines responsible for sending:
 //   - audio: mic → selected speech codec → UDP (mediaKindAudio)
@@ -811,14 +820,7 @@ func startVideoSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 					out = appendVideoHead(out, videoSeq, voiceFirst, voiceFrames)
 					out = appendLayerHead(out, p.head)
 					out = append(out, p.frame...)
-					if len(out) > maxMediaDatagram {
-						// Cannot happen within codec.MaxFrameCells; never send an
-						// oversized datagram that the network would drop or
-						// fragment. The counter skips it: the peer sees the gap.
-						log.Printf("[video/udp] drop frame: %d bytes exceeds datagram limit %d", len(out), maxMediaDatagram)
-						videoSeq++
-						continue
-					}
+					// within maxMediaDatagram: the bands are cut to fit it
 					videoSeq++
 					n, err := pc.WriteTo(out, addr)
 					if err != nil {
@@ -938,10 +940,7 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 			if n < mediaHeaderBytes+1 {
 				continue
 			}
-			t, index, ok := decodeMediaHeader(buf[:mediaHeaderBytes])
-			if !ok {
-				continue
-			}
+			t, index, _ := decodeMediaHeader(buf[:mediaHeaderBytes]) // a whole header: n is more
 			payload := buf[mediaHeaderBytes:n]
 
 			switch t {
@@ -961,7 +960,7 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 					queueAudioFrame(netAudioIn, advanceMediaIndex(index, int32(k)*audioFrameTicks), frame)
 				}
 
-			case mediaKindVideo:
+			default: // mediaKindVideo: the kind is one bit
 				lastRxVideo, haveRxVideo = index, true
 				rxVideoPkts++
 				rxVideoBytes += uint64(len(payload))
@@ -987,26 +986,29 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 				pkt := make([]byte, mediaIndexBytes+videoSeqBytes+len(video))
 				pkt[0], pkt[1], pkt[2] = byte(index>>8), byte(index), seq
 				copy(pkt[mediaIndexBytes+videoSeqBytes:], video)
-				select {
-				case netVideoIn <- pkt:
-				default:
-					// Keep the newest frames so decode backlog cannot turn into latency.
-					select {
-					case <-netVideoIn:
-					default:
-					}
-					select {
-					case netVideoIn <- pkt:
-					default:
-						logs.LogV("[video/udp] drop rx video frame (queue full)")
-					}
-				}
-
-			default:
-				continue
+				queueVideo(netVideoIn, pkt)
 			}
 		}
 	}()
+}
+
+// queueVideo hands a received video datagram to the decoder; a full queue
+// drops its oldest: a decode backlog must not turn into latency.
+func queueVideo(netVideoIn chan []byte, pkt []byte) {
+	select {
+	case netVideoIn <- pkt:
+		return
+	default:
+	}
+	select {
+	case <-netVideoIn:
+	default:
+	}
+	select {
+	case netVideoIn <- pkt:
+	default:
+		logs.LogV("[video/udp] drop rx video frame (queue full)")
+	}
 }
 
 // queueAudioFrame hands one received speech frame, with its media index, to

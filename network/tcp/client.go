@@ -60,7 +60,7 @@ func StartSignalClientTCP(ctx context.Context, localName string, peerAddr string
 		if ringing != nil {
 			ringing()
 		}
-		conn.SetReadDeadline(time.Now().Add(ringTimeout))
+		conn.SetReadDeadline(time.Now().Add(ringWait))
 		line, err = br.ReadString('\n')
 		if ne, ok := err.(net.Error); ok && ne.Timeout() {
 			conn.Close()

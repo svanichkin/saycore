@@ -21,17 +21,14 @@ type MediaSession interface {
 func hangupWhenMediaEnds(sess MediaSession, conn net.Conn) (stop func()) {
 	quit := make(chan struct{})
 	go func() {
+		<-sess.Done() // the session ends either way: the call stops it after stop
 		select {
-		case <-quit:
-		case <-sess.Done():
-			select {
-			case <-quit:
-				return
-			default:
-			}
-			log.Printf("[media] the call's sound and video ended by themselves: hanging up")
-			_ = hangup(conn)
+		case <-quit: // stopped first: the call ended it
+			return
+		default:
 		}
+		log.Printf("[media] the call's sound and video ended by themselves: hanging up")
+		_ = hangup(conn)
 	}()
 	var once sync.Once
 	return func() { once.Do(func() { close(quit) }) }

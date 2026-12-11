@@ -65,6 +65,7 @@ func TestAudioLatencyStaysBounded(t *testing.T) {
 // Video frames are shown when the audio playback clock reaches their
 // timestamp, also when audio runs well behind video arrival.
 func TestVideoFollowsAudioClock(t *testing.T) {
+	oneBand(t)
 	cellVideo(t)
 	enc := codec.NewEncoder(false, 0, 25, false)
 	raw := codec.Frame{Data: make([]byte, 32*32*3), Width: 32, Height: 32}

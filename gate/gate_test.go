@@ -73,7 +73,7 @@ func dial(t *testing.T, nw *loopback, hello string) *caller {
 }
 
 func helloDialing(target string) string {
-	return "HELLO me\tproto=21 min=19 app=test codec=amrnb video=0 dial=" + target + "\n"
+	return fmt.Sprintf("HELLO me\tproto=%d min=%d app=test codec=amrnb video=0 dial=", tcp.ProtocolVersion, tcp.MinProtocolVersion) + target + "\n"
 }
 
 func (c *caller) line() (string, tcp.PeerInfo) {
@@ -117,10 +117,10 @@ func TestPresence(t *testing.T) {
 	}
 }
 
-// A Say of 20, or a call that dials nothing, is refused and told why.
+// A call that dials nothing is refused and told why.
 func TestNothingToDial(t *testing.T) {
 	_, nw := newServer(t, nil)
-	c := dial(t, nw, "HELLO me\tproto=20 min=19 app=old codec=amrnb\n")
+	c := dial(t, nw, fmt.Sprintf("HELLO me\tproto=%d min=%d app=old codec=amrnb\n", tcp.ProtocolVersion, tcp.MinProtocolVersion))
 	verb, peer := c.line()
 	if verb != tcp.ReplyDeclined || peer.Service != "phone" || peer.Code != 400 || peer.Reason != "nothing to dial" {
 		t.Fatalf("%s %+v", verb, peer)

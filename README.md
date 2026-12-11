@@ -129,7 +129,9 @@ and gives it through `api.Settings.PushPart` and `PushKey`.
 
 What goes over the network (the handshake, control frames, the video and the
 voice) has a protocol version, `ProtocolVersion` in `network/tcp/hello.go`,
-with its history beside it. A change to it is a new version.
+with its history beside it. A change to it is a new version. Peers older
+than `MinProtocolVersion` are refused (23: Babe's smooth video changed its
+format, so nothing older could show it).
 
 ## License
 

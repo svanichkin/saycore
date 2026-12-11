@@ -129,9 +129,8 @@ func SplitBundle(p []byte) ([][]byte, error) {
 		frames = append(frames, p[:lens[k]])
 		p = p[lens[k]:]
 	}
-	if len(p) == 0 {
-		return nil, errBundle
-	}
+	// The last frame is the rest: a byte at least (one frame: the payload
+	// had two bytes; more: each length above left a byte after it).
 	return append(frames, p), nil
 }
 

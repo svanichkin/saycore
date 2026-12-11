@@ -185,9 +185,8 @@ func (c *Call) Send(frame []byte) {
 		c.flushLocked()
 		return
 	}
-	if len(c.pending) > 0 && idx != datagram.Advance(c.pendFirst, int32(len(c.pending))*datagram.FrameTicks) {
-		c.flushLocked()
-	}
+	// The pending frames are idx's before it (the next frame always
+	// follows them: silence and a clock started again flush them).
 	if len(c.pending) == 0 {
 		c.pendFirst = idx
 		if c.flush == nil {

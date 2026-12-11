@@ -110,3 +110,8 @@ func findCharDataReference(getPixel func(int, int) uint32, x0, y0, flags int) Ch
 
 	return createCharDataReference(getPixel, x0, y0, codePoint, bestPattern)
 }
+
+// getChannel is a packed pixel's Y (0), Cb (1) or Cr (2).
+func getChannel(px uint32, index int) int {
+	return int(px >> (16 - 8*index) & 0xff)
+}

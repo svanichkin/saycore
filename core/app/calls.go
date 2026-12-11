@@ -181,6 +181,10 @@ func (a *App) CancelDial() {
 	}
 }
 
+// reasonStays is how long a call's end's reason stays on the screen (a
+// test's own: none).
+var reasonStays = 2 * time.Second
+
 // Place makes a call with dial (a few tries, or the command line's redials
 // until hung up), telling the events (Dialing, then Dialed).
 func (a *App) Place(d contacts.Device, dial func(ctx context.Context, d contacts.Device) error) {
@@ -207,7 +211,7 @@ func (a *App) Place(d contacts.Device, dial func(ctx context.Context, d contacts
 		}
 		if err != nil && !errors.Is(err, context.Canceled) && !core.NotTaken(err) {
 			log.Printf("[p2p] call to %s: %v", d.Addr(), err)
-			time.Sleep(2 * time.Second) // the reason stays on the screen a moment
+			time.Sleep(reasonStays)
 		}
 		a.changed()
 		if ev.Dialed != nil {
