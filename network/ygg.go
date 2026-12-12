@@ -135,7 +135,7 @@ func (t *yggTransport) ListenUDP(port int) (net.PacketConn, error) {
 		// The netstack exists once a socket is open.
 		t.statsOnce.Do(func() {
 			go logNetstackDrops(ns.Stack, every(time.Second, t.statsStop), t.statsStop)
-			go watchPeers(t.node.Core.GetPeers, every(peersEvery, t.statsStop), t.statsStop)
+			go watchPeers(t.node.Core.GetPeers, t.node.Core.RetryPeersNow, every(peersEvery, t.statsStop), t.statsStop)
 		})
 	}
 	return pc, err

@@ -22,8 +22,11 @@ const peersEvery = 2 * time.Second
 // change, at each tick: added, up, down, gone, with their latency and last
 // error, and the root of the tree we are in (it changes when the network
 // reorganises, and routes with it). It also logs when the clock jumps: the
-// system slept or the process stalled.
-func watchPeers(peers func() []core.PeerInfo, ticks <-chan time.Time, stop <-chan struct{}) {
+// system slept or the process stalled; the peers are then called again at
+// once (retry: core.Core.RetryPeersNow): their links died meanwhile (a phone
+// woken by a call's push), and the core's own retry waits a while longer
+// after each failure, up to a minute: the call lost.
+func watchPeers(peers func() []core.PeerInfo, retry func(), ticks <-chan time.Time, stop <-chan struct{}) {
 	type state struct {
 		up      bool
 		latency time.Duration
@@ -38,7 +41,8 @@ func watchPeers(peers func() []core.PeerInfo, ticks <-chan time.Time, stop <-cha
 			return
 		case now := <-ticks:
 			if jump := now.Sub(last); jump > 3*peersEvery {
-				log.Printf("[clock] %v passed in a %v tick (the system slept or the process stalled)", jump.Round(time.Millisecond), peersEvery)
+				log.Printf("[clock] %v passed in a %v tick (the system slept or the process stalled): the peers called again", jump.Round(time.Millisecond), peersEvery)
+				retry()
 			}
 			last = now
 			cur := map[string]state{}

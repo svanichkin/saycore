@@ -296,9 +296,10 @@ func TestWatchPeers(t *testing.T) {
 		next <- s
 	}
 	peers := func() []core.PeerInfo { return <-next }
+	retried := 0
 	out := logged(t, func() {
 		ticks, stop, done := make(chan time.Time), make(chan struct{}), make(chan struct{})
-		go func() { watchPeers(peers, ticks, stop); close(done) }()
+		go func() { watchPeers(peers, func() { retried++ }, ticks, stop); close(done) }()
 		now := time.Now()
 		for i := range steps {
 			if i == 2 {
@@ -324,6 +325,9 @@ func TestWatchPeers(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
+	}
+	if retried != 1 {
+		t.Fatalf("the peers called again %d times after the sleep", retried)
 	}
 	if short([]byte{1}) != "-" {
 		t.Fatal("a short key")
