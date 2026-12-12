@@ -244,8 +244,9 @@ func (s *Store) readLocked() {
 	}
 }
 
-// readSystem reads the system's book, then the card it has as ours
-// (Contacts takes seconds for it: the cards are shown meanwhile).
+// readSystem reads the system's book and the card it has as ours, shown
+// together: shown apart, the book came first, and with it "Choose my
+// contact" for the moment ours was read (up to a third of a second).
 func (s *Store) readSystem(gen int) {
 	start := time.Now()
 	b, err := s.sys.load()
@@ -253,27 +254,24 @@ func (s *Store) readSystem(gen int) {
 		log.Printf("[contacts] the system's address book: %v", err)
 	}
 	log.Printf("[contacts] the system's address book: %d cards, %d with Say, read in %v (%s)", len(b.All), len(b.People), time.Since(start).Round(time.Millisecond), b.Timing)
+	start = time.Now()
+	id, meErr := s.sys.me()
+	if meErr == nil {
+		log.Printf("[contacts] the system's own card for us read in %v", time.Since(start).Round(time.Millisecond))
+	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if gen != s.loads || s.sourceLocked() != "os" {
-		s.mu.Unlock()
 		return
 	}
 	s.book, s.ready = b, true
-	s.publishLocked()
-	s.mu.Unlock()
-	start = time.Now()
-	id, err := s.sys.me()
-	if err != nil {
-		return
-	}
-	log.Printf("[contacts] the system's own card for us read in %v", time.Since(start).Round(time.Millisecond))
-	s.mu.Lock()
-	if gen == s.loads {
+	if meErr == nil {
 		s.sysMe = id
-		s.publishLocked()
+	}
+	s.publishLocked()
+	if meErr == nil {
 		s.ensureLocked()
 	}
-	s.mu.Unlock()
 }
 
 // watchLocked follows changes to the book from outside Say: the folder's
