@@ -32,18 +32,15 @@ var (
 	tr network.Transport
 )
 
-// relayTimeout bounds a talk with the relay; RegisterPush tries again,
-// relayGap apart, for registerFor (a node just up may not have its way to
-// the relay yet), then on in the background until the relay takes it.
+// relayTimeout bounds a talk with the relay; RegisterPush asks again
+// relayGap apart until it takes the token (a node just up may not have its
+// way to the relay yet, the relay may be down).
 const relayTimeout = 20 * time.Second
 
-var (
-	relayGap    = 5 * time.Second
-	registerFor = 2 * time.Minute
-)
+var relayGap = 5 * time.Second
 
 // pushGen counts the registrations asked (RegisterPush, UnregisterPush):
-// one tried in the background gives up once another is asked.
+// one going on gives up once another is asked.
 var pushGen atomic.Int64
 
 // setupTransport brings the node up (network.SetupTransport: on the
@@ -119,45 +116,34 @@ func WaitReady(seconds int) error {
 // build's): a call to this phone's address then wakes it. Call it at each
 // start, and when the token changes.
 //
-// A relay that does not take it within registerFor (down, or no way to it
-// yet) is asked on, relayGap apart, in the background: the phone is
-// registered as the relay comes up, with no new start. It ends with the
-// node (Stop) or another registration asked.
+// It returns at once (an error: no node yet); the relay is asked in the
+// background, relayGap apart, until it takes the token, so a relay down at
+// the start registers the phone as it comes up. Settings → Diagnostics
+// tells how it goes. It ends with the node (Stop) or another registration
+// asked; nothing more is asked once registered.
 func RegisterPush(platform, token string, sandbox bool) error {
-	t, err := transport()
-	if err != nil {
+	if _, err := transport(); err != nil {
 		return err
 	}
 	gen, gap := pushGen.Add(1), relayGap
-	try := func(t network.Transport) error {
-		ctx, cancel := context.WithTimeout(context.Background(), relayTimeout)
-		defer cancel()
-		return relay.Register(ctx, t.DialTCP, platform, token, sandbox)
-	}
-	end := time.Now().Add(registerFor)
-	err = try(t)
-	for err != nil && !time.Now().Add(gap).After(end) {
-		time.Sleep(gap)
-		err = try(t)
-	}
-	notePush(err) // Settings → Diagnostics
-	if err != nil {
-		go func() {
-			for {
-				time.Sleep(gap)
-				t, err := transport()
-				if err != nil || pushGen.Load() != gen {
-					return // the node down, or another registration asked
-				}
-				if try(t) == nil {
-					notePush(nil)
-					log.Printf("[api] registered with the relay")
-					return
-				}
+	go func() {
+		for {
+			t, err := transport()
+			if err != nil || pushGen.Load() != gen {
+				return // the node down, or another registration asked
 			}
-		}()
-	}
-	return err
+			ctx, cancel := context.WithTimeout(context.Background(), relayTimeout)
+			err = relay.Register(ctx, t.DialTCP, platform, token, sandbox)
+			cancel()
+			notePush(err)
+			if err == nil {
+				log.Printf("[api] registered with the relay")
+				return
+			}
+			time.Sleep(gap)
+		}
+	}()
+	return nil
 }
 
 // UnregisterPush: no more pushes to this phone (the user turned them off).
