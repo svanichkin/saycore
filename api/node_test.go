@@ -41,6 +41,31 @@ func TestStart(t *testing.T) {
 	if Start() == nil {
 		t.Fatal("a node that did not start")
 	}
+	// The address is told while the node looks for a peer: a screen asks for
+	// it as it is drawn.
+	looking, found := make(chan struct{}), make(chan struct{})
+	setupTransport = func(network.TransportKind, bool, string) (network.Transport, error) {
+		close(looking)
+		<-found
+		return nil, errors.New("no node")
+	}
+	ended := make(chan error)
+	go func() { ended <- Start() }()
+	<-looking
+	told := make(chan string)
+	go func() { told <- Address() }()
+	select {
+	case a := <-told:
+		if a != "" {
+			t.Errorf("address %q before the node is up", a)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the address waits for the node to start")
+	}
+	close(found)
+	if <-ended == nil {
+		t.Fatal("a node that did not start")
+	}
 	l := newLoopback()
 	setupTransport = func(network.TransportKind, bool, string) (network.Transport, error) { return l, nil }
 	if err := Start(); err != nil || Start() != nil { // twice: once
@@ -76,7 +101,7 @@ func TestStart(t *testing.T) {
 func pushNoted(t *testing.T, want int) {
 	t.Helper()
 	a, _ := TheApp()
-	for end := time.Now().Add(5 * time.Second); func() int { _, _, p := a.Diag(); return p }() != want; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(5 * time.Second); func() int { _, p := a.Diag(); return p }() != want; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("the registration not noted as %d", want)
 		}

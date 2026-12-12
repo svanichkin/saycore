@@ -14,6 +14,7 @@ import (
 	"github.com/svanichkin/saycore/contacts"
 	"github.com/svanichkin/saycore/core"
 	coreapp "github.com/svanichkin/saycore/core/app"
+	"github.com/svanichkin/saycore/network"
 	"github.com/svanichkin/saycore/network/tcp"
 )
 
@@ -52,6 +53,7 @@ func StartApp(kind string, changed func()) (*coreapp.App, error) {
 		return nil, err
 	}
 	if made {
+		a.SetPeers(0) // no node yet
 		useDial(a)
 	}
 	appOnline()
@@ -60,7 +62,7 @@ func StartApp(kind string, changed func()) (*coreapp.App, error) {
 
 // appOnline puts the data on the node, once both are there (StartApp and
 // Start, in either order): our address on it, the relay for waking phones,
-// the diagnostics' check, the cards given in calls, who of the contacts is
+// the peers it has, the cards given in calls, who of the contacts is
 // online asked now and then.
 func appOnline() {
 	t, err := transport()
@@ -80,8 +82,8 @@ func appOnline() {
 		a.SetSelf(self)
 	}
 	a.SetRelayDial(t.DialTCP)
-	a.SetNetCheck(func(ctx context.Context) error { return t.WaitReady(ctx, 10*time.Second) }) // the diagnostics
 	tcp.SetCards(a.Store().MyCard, a.TakeCard)
+	go watchNetwork(ctx, a, t)
 	go func() {
 		// Asked once the node has found the network: before, every
 		// contact would look offline.
@@ -93,6 +95,26 @@ func appOnline() {
 		})
 	}()
 	a.Changed() // the screens shown before the data was made show it now
+}
+
+// networkEvery is how often the node's peers are looked at.
+const networkEvery = time.Second
+
+// watchNetwork tells the data the peers the node has, until ctx ends (the
+// node stopped: none).
+func watchNetwork(ctx context.Context, a *coreapp.App, t network.Transport) {
+	tick := time.NewTicker(networkEvery)
+	defer tick.Stop()
+	for {
+		peers, _ := t.Joined()
+		a.SetPeers(peers)
+		select {
+		case <-ctx.Done():
+			a.SetPeers(0)
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // onlineWait: who is online is asked once the node is up, or after so long.
@@ -148,6 +170,7 @@ func Demo(self string, online func(host string) bool) error {
 	mu.Lock()
 	demoSelf = self
 	mu.Unlock()
+	a.SetPeers(1)
 	a.SetDial(func(context.Context, []contacts.Device) error { return nil })
 	a.AskPresence(func(host string, _ int) bool { return online(host) })
 	return nil

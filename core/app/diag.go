@@ -4,111 +4,104 @@ import (
 	"context"
 	"errors"
 	"log"
-	"sync"
 	"time"
 
 	"github.com/svanichkin/saycore/network/relay"
 )
 
-// Diagnostics: the settings' lines of how Say is connected, asked again
-// each time they are opened, the network (this node up) and the relay (it
-// answers) at once; on a phone its registration to be woken for calls (as
-// the app last told it). A line's dot: green yes, red no, grey being asked.
-// The relay's shows at once what it last said (asked here before, or by
-// the presence's round: which devices are phones), until it answers again.
+// How Say is connected, as it is now: the node's peers (none: no one can be
+// called, the relay neither), the relay (it answers: it can wake a phone),
+// and on a phone its registration to be woken for calls. Kept all the time,
+// told as it changes; the settings' diagnostics show it, and ask the relay
+// again as they are opened.
 
-// The checks' waits: the network's; the relay's as a wake's (its work, a
-// phone's seconds, included).
 const (
-	diagTimeout      = 10 * time.Second
-	diagRelayTimeout = 25 * time.Second
+	relayTimeout = 25 * time.Second // the relay's answer, as a wake's (its work, a phone's seconds, included)
+	relayRetry   = 30 * time.Second // it did not answer: asked again after this
+	relayAgain   = 2 * time.Minute  // it answered: asked whether it still does after this
 )
 
-type diagState struct {
-	mu         sync.Mutex
-	net, relay int // 0 being asked, 1 yes, -1 no
-	relayWas   int // what the relay last said (1 answered, -1 not, 0 not asked yet)
-	push       int // 0 not registered here (a computer), 1 yes, -1 no
-	check      int // the checks begun: only the last one's answers count
-	netCheck   func(ctx context.Context) error
-}
-
-// SetNetCheck is how the network is checked (the node up within ctx).
-func (a *App) SetNetCheck(f func(ctx context.Context) error) {
-	a.diag.mu.Lock()
-	a.diag.netCheck = f
-	a.diag.mu.Unlock()
-}
-
-// noteRelay records that the relay answered (or not) to a question of
-// presence: shown as the diagnostics open, before their own answer.
-func (a *App) noteRelay(answered bool) {
-	a.diag.mu.Lock()
-	a.diag.relayWas = 1
-	if !answered {
-		a.diag.relayWas = -1
+// SetPeers is how many peers the node has now, told as often as it is
+// looked at. With none we are off the network: every device is shown not
+// there, and what the devices and the relay answered before counts no more.
+// Back on it, they are asked at once.
+func (a *App) SetPeers(n int) {
+	a.mu.Lock()
+	was := a.peers
+	a.peers = n
+	if n == 0 && was != 0 {
+		a.relay, a.relayAt = 0, time.Time{}
+		a.relayCheck++ // one going on counts no more
+		a.phonesAt = time.Time{}
+		clear(a.online)
+		clear(a.asked)
 	}
-	a.diag.mu.Unlock()
+	a.mu.Unlock()
+	if n == was {
+		return
+	}
+	a.changed()
+	if was <= 0 {
+		a.askPresenceSoon()
+	}
+}
+
+// Peers is how many peers the node has (none: off the network).
+func (a *App) Peers() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return max(a.peers, 0)
+}
+
+// cutOff: the node has no peers (a.mu held).
+func (a *App) cutOff() bool { return a.peers == 0 }
+
+// noteRelay records that the relay answered (or not).
+func (a *App) noteRelay(answered bool) {
+	a.mu.Lock()
+	if a.cutOff() { // asked before the network was lost
+		a.mu.Unlock()
+		return
+	}
+	was := a.relay
+	a.relay, a.relayAt = 1, time.Now()
+	if !answered {
+		a.relay = -1
+	}
+	news := a.relay != was
+	a.mu.Unlock()
+	if news {
+		a.changed()
+	}
 }
 
 // NotePush records the phone's registration with the relay (nil: done).
 func (a *App) NotePush(err error) {
-	a.diag.mu.Lock()
-	a.diag.push = 1
+	a.mu.Lock()
+	a.push = 1
 	if err != nil {
-		a.diag.push = -1
+		a.push = -1
 	}
-	a.diag.mu.Unlock()
+	a.mu.Unlock()
 	a.changed()
 }
 
-// CheckDiag asks again, aside: the network and the relay at once (the
-// relay is reached through the network, so a relay answering tells it up
-// too: a network not checked yet turns green with it).
+// CheckDiag asks the relay again, aside; until it answers, what it said
+// last stands.
 func (a *App) CheckDiag() {
-	a.diag.mu.Lock()
-	a.diag.net, a.diag.relay = 0, a.diag.relayWas
-	a.diag.check++
-	this := a.diag.check
-	check := a.diag.netCheck
-	a.diag.mu.Unlock()
+	self := a.store.Snapshot().Self
 	a.mu.Lock()
+	if a.cutOff() {
+		a.mu.Unlock()
+		return
+	}
+	a.relayAt = time.Now()
+	a.relayCheck++
+	this := a.relayCheck
 	dial := a.relayDial
 	a.mu.Unlock()
-	self := a.store.Snapshot().Self
-	set := func(v *int, err error) {
-		a.diag.mu.Lock()
-		if a.diag.check != this { // opened again meanwhile
-			a.diag.mu.Unlock()
-			return
-		}
-		*v = 1
-		if err != nil {
-			*v = -1
-		}
-		if v == &a.diag.relay {
-			a.diag.relayWas = *v
-			if err == nil && a.diag.net == 0 { // reached through the network: it is up
-				a.diag.net = 1
-			}
-		}
-		a.diag.mu.Unlock()
-		a.changed()
-	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), diagTimeout)
-		defer cancel()
-		var err error = context.DeadlineExceeded
-		if check != nil {
-			err = check(ctx)
-		}
-		if err != nil {
-			log.Printf("[diag] the network: %v", err)
-		}
-		set(&a.diag.net, err)
-	}()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), diagRelayTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), relayTimeout)
 		defer cancel()
 		start := time.Now()
 		var err error = relay.ErrUnavailable
@@ -118,18 +111,36 @@ func (a *App) CheckDiag() {
 		if err != nil {
 			log.Printf("[diag] the relay (%v): %v", time.Since(start).Round(time.Millisecond), err)
 		}
-		set(&a.diag.relay, err)
+		a.mu.Lock()
+		last := a.relayCheck == this
+		a.mu.Unlock()
+		if last { // not asked again meanwhile, nor the network lost
+			a.noteRelay(err == nil)
+		}
 	}()
 }
 
+// checkRelaySoon asks the relay when its last answer is old (with each
+// round of who is online).
+func (a *App) checkRelaySoon() {
+	a.mu.Lock()
+	every := relayRetry
+	if a.relay > 0 {
+		every = relayAgain
+	}
+	due := a.relayDial != nil && !a.phonesAsking && time.Since(a.relayAt) >= every
+	a.mu.Unlock()
+	if due {
+		a.CheckDiag()
+	}
+}
+
 // relayAnswers asks the relay until it answers or ctx ends: a dial lost on
-// the way tells nothing yet. A refusal (asked a moment ago, at the start or
-// by these lines opened before) is an answer too.
+// the way tells nothing yet.
 func relayAnswers(ctx context.Context, dial relay.DialFunc, self string) error {
 	for {
 		_, err := which(ctx, dial, self, []string{self})
-		var refused relay.Refused
-		if err == nil || errors.As(err, &refused) {
+		if answered(err) {
 			return nil
 		}
 		if errors.Is(err, relay.ErrUnavailable) { // this build cannot ask
@@ -143,11 +154,21 @@ func relayAnswers(ctx context.Context, dial relay.DialFunc, self string) error {
 	}
 }
 
-// Diag is what the checks say now: the network, the relay (1 yes, -1 no,
-// 0 being asked), a phone's registration to be woken (0: not registered
-// here, a computer).
-func (a *App) Diag() (net, relay, push int) {
-	a.diag.mu.Lock()
-	defer a.diag.mu.Unlock()
-	return a.diag.net, a.diag.relay, a.diag.push
+// answered reports whether the relay is there: a refusal (asked a moment
+// ago) is an answer too.
+func answered(err error) bool {
+	var refused relay.Refused
+	return err == nil || errors.As(err, &refused)
+}
+
+// Diag is how Say is connected now: the relay (1 answers, -1 not, 0 being
+// asked), a phone's registration to be woken (0: not registered here, a
+// computer). Peers tells the network.
+func (a *App) Diag() (relay, push int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cutOff() {
+		return -1, a.push
+	}
+	return a.relay, a.push
 }

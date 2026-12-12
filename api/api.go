@@ -30,6 +30,10 @@ import (
 var (
 	mu sync.Mutex
 	tr network.Transport
+	// starting is held by Start and Stop whole, mu only to change tr: the
+	// node may look for its first peer long (no internet), and the screens
+	// ask for the address meanwhile.
+	starting sync.Mutex
 )
 
 // relayTimeout bounds a talk with the relay; RegisterPush asks again
@@ -55,16 +59,16 @@ func Start() error {
 	if s == nil {
 		return errors.New("say: not configured (Configure)")
 	}
-	mu.Lock()
-	if tr != nil {
-		mu.Unlock()
-		return nil
+	starting.Lock()
+	defer starting.Unlock()
+	if _, err := transport(); err == nil {
+		return nil // started before
 	}
 	t, err := setupTransport(network.TransportYggdrasil, s.Verbose, s.Key)
 	if err != nil {
-		mu.Unlock()
 		return err
 	}
+	mu.Lock()
 	tr = t
 	mu.Unlock()
 	log.Printf("[api] core %s", s.Version)
@@ -91,8 +95,8 @@ type Net struct{ Peers, Nodes int }
 // of others through them.
 func (n *Net) Found() bool { return n.Peers > 0 && n.Nodes > 1 }
 
-// Network is how far the node is in the network now (nothing before Start;
-// while Start connects, it waits for it: not for a screen's own thread).
+// Network is how far the node is in the network now (nothing until Start
+// has made the node).
 func Network() *Net {
 	t, err := transport()
 	if err != nil {
@@ -160,6 +164,8 @@ func UnregisterPush() error {
 
 // Stop brings the node down.
 func Stop() {
+	starting.Lock()
+	defer starting.Unlock()
 	stopApp()
 	stopCalls()
 	mu.Lock()

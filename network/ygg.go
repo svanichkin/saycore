@@ -229,7 +229,7 @@ func (t *yggTransport) Joined() (peers, nodes int) {
 		return 0, 0
 	}
 	for _, p := range t.node.Core.GetPeers() {
-		if p.Up {
+		if p.Up && len(p.Key) > 0 { // the handshake done: an open socket alone may be a forged answer
 			peers++
 		}
 	}

@@ -151,24 +151,45 @@ var (
 	wakeFor     = 45 * time.Second
 	wakeGap     = 3 * time.Second
 	retryStep   = time.Second
+	wakeRetry   = time.Second
 	redialFirst = time.Second
 	redialMost  = 15 * time.Second
 )
 
 const wakeTimeout = 25 * time.Second // the relay's answer, a token signed with it included
 
-// Wake asks the relay to wake host for our call (self: our address).
+// Wake asks the relay to wake host for our call (self: our address): the
+// relay not reached, again wakeRetry later, until wakeTimeout has passed or
+// ctx ends. Reached, it is asked once: the push may have gone, its answer
+// lost on the way.
 func (c *Calls) Wake(ctx context.Context, self, host string) {
 	ctx, cancel := context.WithTimeout(ctx, wakeTimeout)
 	defer cancel()
 	start := time.Now()
-	if err := relay.Wake(ctx, c.t.DialTCP, self, host); err != nil {
-		if !errors.Is(err, relay.ErrUnavailable) && ctx.Err() == nil {
-			log.Printf("[relay] wake of %s: %v", host, err)
+	for {
+		reached := false
+		err := relay.Wake(ctx, func(host string, port int) (net.Conn, error) {
+			conn, err := c.t.DialTCP(host, port)
+			reached = err == nil
+			return conn, err
+		}, self, host)
+		if err == nil {
+			log.Printf("[relay] %s woken in %v", host, time.Since(start).Round(time.Millisecond))
+			return
 		}
-		return
+		if errors.Is(err, relay.ErrUnavailable) {
+			return
+		}
+		log.Printf("[relay] wake of %s: %v", host, err)
+		if reached {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wakeRetry):
+		}
 	}
-	log.Printf("[relay] %s woken in %v", host, time.Since(start).Round(time.Millisecond))
 }
 
 // NotTaken reports whether a call was not taken there: the line busy, the

@@ -219,14 +219,8 @@ func TestAskPhones(t *testing.T) {
 	a.AskPresence(func(string, int) bool { return false })
 	eventually(t, "Bob a phone", func() bool { return inList(t, a, "BOB").Online })
 	eventually(t, "Ann not one", func() bool { return inList(t, a, "ANN").Offline })
-	if _, r, _ := a.Diag(); r != 0 {
-		t.Fatal("the diagnostics shown before opened")
-	}
-	a.diag.mu.Lock()
-	was := a.diag.relayWas
-	a.diag.mu.Unlock()
-	if was != 1 {
-		t.Fatal("the relay's answer not kept for the diagnostics")
+	if r, _ := a.Diag(); r != 1 {
+		t.Fatal("the relay answered: not kept")
 	}
 }
 
@@ -253,44 +247,62 @@ func TestToWakeAsks(t *testing.T) {
 }
 
 func TestDiag(t *testing.T) {
-	changed := make(chan struct{}, 16)
-	a := New(filepath.Join(t.TempDir(), "c.json"), t.TempDir(), "200::1", "Mac", 7777, func() { changed <- struct{}{} })
-	waitDiag := func(net, rel int) {
+	a := New(filepath.Join(t.TempDir(), "c.json"), t.TempDir(), "200::1", "Mac", 7777, nil)
+	waitRelay := func(want int) {
 		t.Helper()
-		eventually(t, "the diagnostics", func() bool { n, r, _ := a.Diag(); return n == net && r == rel })
+		eventually(t, "the relay", func() bool { r, _ := a.Diag(); return r == want })
 	}
-	a.CheckDiag() // no node, no relay
-	waitDiag(-1, -1)
+	a.SetPeers(1)
+	a.CheckDiag() // reached through no node
+	waitRelay(-1)
 
 	a.NotePush(nil)
-	if _, _, p := a.Diag(); p != 1 {
+	if _, p := a.Diag(); p != 1 {
 		t.Fatal("registered")
 	}
 	a.NotePush(errors.New("no"))
-	if _, _, p := a.Diag(); p != -1 {
+	if _, p := a.Diag(); p != -1 {
 		t.Fatal("not registered")
 	}
 
-	// the relay answers while the network's check goes on: the network up
-	checks := make(chan chan error, 2)
-	a.SetNetCheck(func(ctx context.Context) error { c := make(chan error); checks <- c; return <-c })
+	// Asked again: what it said last stands until it answers; only the
+	// last check counts.
+	asked := make(chan chan error, 2)
 	a.SetRelayDial(noDial)
-	fakeWhich(t, func(context.Context, relay.DialFunc, string, []string) ([]string, error) { return nil, nil })
-	a.noteRelay(false)
+	fakeWhich(t, func(context.Context, relay.DialFunc, string, []string) ([]string, error) {
+		c := make(chan error)
+		asked <- c
+		return nil, <-c
+	})
 	a.CheckDiag()
-	if _, r, _ := a.Diag(); r != -1 {
+	if r, _ := a.Diag(); r != -1 {
 		t.Fatal("what the relay said last not shown at once")
 	}
-	first := <-checks
-	waitDiag(1, 1)
-	a.CheckDiag() // opened again: the first check's answer counts no more
-	second := <-checks
-	first <- errors.New("late")
-	second <- nil
-	waitDiag(1, 1)
+	first := <-asked
+	a.CheckDiag()
+	second := <-asked
+	first <- nil
 	time.Sleep(10 * time.Millisecond)
-	if n, _, _ := a.Diag(); n != 1 {
+	if r, _ := a.Diag(); r != -1 {
 		t.Fatal("an answer of a check before taken")
+	}
+	second <- relay.Refused("too often") // an answer too
+	waitRelay(1)
+
+	// The network lost: the relay with it, an answer asked before too.
+	a.CheckDiag()
+	third := <-asked
+	a.SetPeers(0)
+	if r, _ := a.Diag(); r != -1 || a.Peers() != 0 {
+		t.Fatal("the relay answering with no network")
+	}
+	a.CheckDiag() // nothing to ask through
+	third <- nil
+	a.noteRelay(true)
+	time.Sleep(10 * time.Millisecond)
+	a.SetPeers(2)
+	if r, _ := a.Diag(); r != 0 || a.Peers() != 2 {
+		t.Fatal("back on the network: the relay not known yet")
 	}
 
 	// this build cannot ask the relay
@@ -299,5 +311,68 @@ func TestDiag(t *testing.T) {
 	})
 	if err := relayAnswers(context.Background(), noDial, "200::1"); !errors.Is(err, relay.ErrUnavailable) {
 		t.Fatalf("unavailable: %v", err)
+	}
+}
+
+// Off the network nobody is there or called, a phone neither; back on it
+// they are asked again. A phone asleep is there while the relay answers.
+func TestOffNetwork(t *testing.T) {
+	a := twoPeople(t)
+	fakeWhich(t, func(context.Context, relay.DialFunc, string, []string) ([]string, error) { return nil, nil })
+	a.SetPeers(1)
+	a.notePhones(map[string]bool{"201::1": true})
+	a.noteAnswer("201::2", true)
+	state := func(host string) string {
+		switch on, off := a.DeviceOnline(host), a.DeviceOffline(host); {
+		case on && !off:
+			return "on"
+		case off && !on:
+			return "off"
+		case !on && !off:
+			return "asking"
+		}
+		return "both"
+	}
+	check := func(when, phone, other string) {
+		t.Helper()
+		if p, o := state("201::1"), state("201::2"); p != phone || o != other {
+			t.Fatalf("%s: the phone %s, the other %s", when, p, o)
+		}
+	}
+	check("the relay not asked yet", "on", "on")
+	a.noteRelay(false)
+	check("no relay", "off", "on")
+	a.noteRelay(true)
+	check("the relay", "on", "on")
+	select {
+	case <-a.presenceKick:
+	default:
+	}
+	a.SetPeers(0)
+	check("no network", "off", "off")
+	if len(a.Callable("BOB"))+len(a.Callable("ANN")) != 0 {
+		t.Fatal("called with no network")
+	}
+	a.noteAnswer("201::2", false) // asked before: our loss
+	a.SetPeers(3)
+	check("back", "on", "asking")
+	select {
+	case <-a.presenceKick:
+	default:
+		t.Fatal("back on the network: nobody asked")
+	}
+
+	// Asked with the rounds of who is online when its answer is old.
+	a.SetRelayDial(noDial)
+	a.checkRelaySoon()
+	eventually(t, "the relay asked", func() bool { r, _ := a.Diag(); return r == 1 })
+	a.mu.Lock()
+	was := a.relayCheck
+	a.mu.Unlock()
+	a.checkRelaySoon() // answered just now
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.relayCheck != was {
+		t.Fatal("the relay asked again at once")
 	}
 }

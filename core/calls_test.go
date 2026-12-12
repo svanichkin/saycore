@@ -452,8 +452,31 @@ func TestWake(t *testing.T) {
 	}
 	defer c.Close()
 	c.Wake(context.Background(), "200::1", "201::1")
-	l.dial = func(string, int) (net.Conn, error) { return nil, errors.New("no route") }
-	c.Wake(context.Background(), "200::1", "201::1")
+
+	old := wakeRetry
+	wakeRetry = time.Millisecond
+	defer func() { wakeRetry = old }()
+	asked := 0
+	after := func(lost int, then func(string, int) (net.Conn, error)) func(string, int) (net.Conn, error) {
+		asked = 0
+		return func(h string, p int) (net.Conn, error) {
+			if asked++; asked <= lost {
+				return nil, errors.New("no route")
+			}
+			return then(h, p)
+		}
+	}
+	l.dial = after(2, relayAnswering(`{"op":"ok"}`))
+	if c.Wake(context.Background(), "200::1", "201::1"); asked != 3 {
+		t.Errorf("not reached twice: asked %d times, want 3", asked)
+	}
+	l.dial = after(0, relayAnswering(`{"op":"error","error":"push failed"}`))
+	if c.Wake(context.Background(), "200::1", "201::1"); asked != 1 {
+		t.Errorf("refused: asked %d times, want once", asked)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l.dial = func(string, int) (net.Conn, error) { cancel(); return nil, errors.New("no route") }
+	c.Wake(ctx, "200::1", "201::1") // the call given up: no more tries
 }
 
 func TestPeerAddr(t *testing.T) {

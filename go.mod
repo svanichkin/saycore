@@ -10,12 +10,12 @@ require (
 	github.com/svanichkin/babe v0.5.3
 	github.com/svanichkin/gocam v0.6.3
 	github.com/svanichkin/keyvault v0.1.0
-	github.com/svanichkin/ygg v0.7.1
+	github.com/svanichkin/ygg v0.7.3
 	github.com/thesyncim/gopus v0.2.2
 	github.com/yggdrasil-network/yggdrasil-go v0.5.15
 	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.51.0
-	gvisor.dev/gvisor v0.0.0-20261128085436-d687d887854d
+	gvisor.dev/gvisor v0.0.0-20261211183550-f1f2ead70338
 )
 
 require (
@@ -26,7 +26,7 @@ require (
 	github.com/bits-and-blooms/bloom/v3 v3.7.2 // indirect
 	github.com/bronlabs/bron-crypto v0.1.1-0.20261204173228-8090f5eb4944 // indirect
 	github.com/bronlabs/errs-go v0.2.2 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
+	github.com/coder/websocket v1.8.16 // indirect
 	github.com/cronokirby/saferith v0.33.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.0 // indirect
 	github.com/gologme/log v1.3.0 // indirect
@@ -36,9 +36,9 @@ require (
 	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/exp v0.0.0-20261128033645-f63ec7c7eed0 // indirect
-	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/exp v0.0.0-20261210151726-b1bff2ab1152 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect

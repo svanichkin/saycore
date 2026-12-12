@@ -101,6 +101,7 @@ func TestGreyUntilTheRelayWasAsked(t *testing.T) {
 	close(relay)
 	eventually(t, "Bob red once the relay did not answer", func() bool { return inList(t, a, "BOB").Offline })
 	a.notePhones(map[string]bool{"201::1": true})
+	a.noteRelay(true)
 	if it := inList(t, a, "BOB"); !it.Online {
 		t.Fatalf("a phone the relay wakes: %+v", it)
 	}

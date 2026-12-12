@@ -1,6 +1,6 @@
 // Package app is Say's data as an app works with it, no interface in it:
 // the address book (contacts.Store reads and writes it), who of its devices
-// is there (presence.go), what the relay said, the diagnostics' checks
+// is there (presence.go), how Say is connected, the relay too
 // (diag.go), the calls made to the book's devices (calls.go). What changes
 // is told (New's changed); what an app shows of it, and how, is the app's.
 package app
@@ -44,7 +44,15 @@ type App struct {
 	phonesAt     time.Time
 	// relayDial dials the relay over Yggdrasil (nil: the node not up yet).
 	relayDial relay.DialFunc
-	diag      diagState // the diagnostics' checks (diag.go)
+	// How Say is connected (diag.go): the node's peers (-1: not told yet),
+	// the relay (1 answers, -1 not, 0 not known), when it was asked and the
+	// checks begun (only the last one's answer counts), a phone's registration
+	// with it (0 none here, a computer, 1 done, -1 not).
+	peers      int
+	relay      int
+	relayAt    time.Time
+	relayCheck int
+	push       int
 	// presenceKick asks now, not at the next round (askPresenceSoon).
 	presenceKick chan struct{}
 }
@@ -58,7 +66,7 @@ func New(configPath, contactsDir, self, kind string, port int, changed func()) *
 	if changed == nil {
 		changed = func() {}
 	}
-	a := &App{changed: changed, presenceKick: make(chan struct{}, 1)}
+	a := &App{peers: -1, changed: changed, presenceKick: make(chan struct{}, 1)}
 	if err := ghost.Load(strings.TrimSuffix(configPath, filepath.Ext(configPath)) + "-ghost.json"); err != nil {
 		log.Printf("[ghost] the voices: %v", err)
 	}

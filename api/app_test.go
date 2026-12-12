@@ -1,18 +1,16 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
-
-	"github.com/svanichkin/saycore/core/screen"
 	"testing"
 
 	"github.com/svanichkin/saycore/contacts"
 	coreapp "github.com/svanichkin/saycore/core/app"
+	"github.com/svanichkin/saycore/core/screen"
 )
 
 // freePort is a port nothing listens on here (TCP and UDP).
@@ -283,6 +281,7 @@ func TestDialling(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "the book read", func() bool { return len(a.Store().Snapshot().People) == 1 })
+	eventually(t, "on the network", func() bool { return a.Peers() > 0 })
 	dialed := make(chan error, 4)
 	a.SetEvents(coreapp.Events{Dialed: func(err error) { dialed <- err }})
 
@@ -367,9 +366,9 @@ func TestAppOnline(t *testing.T) {
 	close(l.ready)
 	appOnline() // now in the network: who is online asked
 	<-probed
-	a.CheckDiag() // the network checked: the node ready
-	eventually(t, "the network checked", func() bool { n, _, _ := a.Diag(); return n == 1 })
-	_ = context.Background()
+	eventually(t, "its peers known", func() bool { return a.Peers() == 1 })
+	stopApp()
+	eventually(t, "no peers once stopped", func() bool { return a.Peers() == 0 })
 }
 
 // The demo: who is online as it says, a call made going nowhere.
