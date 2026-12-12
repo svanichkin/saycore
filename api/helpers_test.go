@@ -46,8 +46,11 @@ func (l *loopback) ListenUDP(port int) (net.PacketConn, error) {
 	return net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", port))
 }
 func (l *loopback) DialTCP(host string, port int) (net.Conn, error) {
-	if l.dial != nil {
-		return l.dial(host, port)
+	l.mu.Lock()
+	dial := l.dial // a test changes it while a registration goes on in the background
+	l.mu.Unlock()
+	if dial != nil {
+		return dial(host, port)
 	}
 	return net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
 }

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,10 +90,34 @@ func TestPush(t *testing.T) {
 	gap, until := relayGap, registerFor
 	defer func() { relayGap, registerFor = gap, until }()
 	relayGap, registerFor = time.Millisecond, 20*time.Millisecond
-	tries := 0
-	l.dial = func(string, int) (net.Conn, error) { tries++; return nil, errors.New("no route") }
-	if err := RegisterPush("fcm", "token", false); err == nil || tries < 2 {
-		t.Fatalf("no route: %v after %d tries", err, tries)
+	var tries atomic.Int32
+	l.mu.Lock()
+	l.dial = func(string, int) (net.Conn, error) { tries.Add(1); return nil, errors.New("no route") }
+	l.mu.Unlock()
+	if err := RegisterPush("fcm", "token", false); err == nil || tries.Load() < 2 {
+		t.Fatalf("no route: %v after %d tries", err, tries.Load())
+	}
+	// the relay up later: registered in the background, with no new start
+	l.mu.Lock()
+	l.dial = relayAnswering(`{"op":"ok"}`)
+	l.mu.Unlock()
+	a, _ := TheApp()
+	for end := time.Now().Add(5 * time.Second); func() int { _, _, p := a.Diag(); return p }() != 1; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("not registered once the relay came up")
+		}
+	}
+	// a registration tried in the background ends with another asked, or the node down
+	l.mu.Lock()
+	l.dial = func(string, int) (net.Conn, error) { return nil, errors.New("no route") }
+	l.mu.Unlock()
+	RegisterPush("fcm", "token", false)
+	UnregisterPush()
+	RegisterPush("fcm", "token", false)
+	Stop()
+	time.Sleep(20 * time.Millisecond)
+	if _, err := transport(); err == nil {
+		t.Fatal("the node not down")
 	}
 }
 
