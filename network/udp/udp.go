@@ -419,16 +419,8 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		}
 	}
 	if useVoice && !usingSystemVoice {
-		var err error
-		aec, err = newAudioEcho(frameSamples)
-		if err != nil {
-			return nil, fmt.Errorf("echo canceller: %w", err)
-		}
-
-		var onRender func([]int16)
-		if aec != nil {
-			onRender = aec.playback
-		}
+		aec = must(newAudioEcho(frameSamples)) // the codec's frames: it cannot fail
+		onRender := aec.playback
 		log.Printf("[audio] speaker buffer %d ms (%d x %d ms), jitter buffer lead %d ms",
 			audioSpeakerPeriodMs*audioSpeakerPeriods, audioSpeakerPeriods, audioSpeakerPeriodMs, audioBufferLeadFrames*audioFrameMillis)
 		sp, err := startSpeaker(audioSampleRate, audioChannels, audioSampleRate*audioSpeakerPeriodMs/1000, audioSpeakerPeriods,
@@ -436,13 +428,11 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		if err != nil {
 			return nil, fmt.Errorf("speaker: %w", err)
 		}
-		if aec != nil {
-			// Echo of rendered audio reaches the mic about one device buffer later.
-			delay := min(sp.LatencySamples()-audioSampleRate*audioEchoDelayMarginMs/1000, audioEchoMaxDelaySamples)
-			aec.setSpeakerPeriod(audioSpeakerPeriodFrames)
-			aec.setReferenceDelay(delay)
-			log.Printf("[audio/aec] reference delay %d ms (speaker buffer %d ms)", delay*1000/audioSampleRate, sp.LatencySamples()*1000/audioSampleRate)
-		}
+		// Echo of rendered audio reaches the mic about one device buffer later.
+		delay := min(sp.LatencySamples()-audioSampleRate*audioEchoDelayMarginMs/1000, audioEchoMaxDelaySamples)
+		aec.setSpeakerPeriod(audioSpeakerPeriodFrames)
+		aec.setReferenceDelay(delay)
+		log.Printf("[audio/aec] reference delay %d ms (speaker buffer %d ms)", delay*1000/audioSampleRate, sp.LatencySamples()*1000/audioSampleRate)
 		curSpeaker.Store(sp)
 
 		// Open capture last, immediately before starting its consumer.
@@ -471,30 +461,7 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for {
-				select {
-				case <-stopCh:
-					return
-
-				case tv := <-videoSelfScreenOut:
-					if tv == nil || !mediactrl.VideoEnabled() {
-						continue // one encoded just before the camera went off
-					}
-					if sc := screen.Get(); sc.SetLocal(tv) {
-						sc.Redraw()
-					}
-
-				case tv := <-videoPeerScreenOut:
-					if tv == nil {
-						continue
-					}
-					callstate.NoteRxVideoFrame() // the figure under the peer's view, every screen's
-					screen.TellRemote(tv)        // those watching the peer apart (api.WatchPeer)
-					if sc := screen.Get(); sc.SetRemote(tv) {
-						sc.Redraw()
-					}
-				}
-			}
+			showFrames(stopCh, videoSelfScreenOut, videoPeerScreenOut)
 		}()
 	}
 
@@ -505,14 +472,11 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		startAudioReceiver(&wg, dec, frameSamples, stopCh, audioNetIn, audioSpeakerOut)
 	}
 	if useVideo && videoNetIn != nil {
+		// The speaker is closed only once the receivers have ended (cleanup,
+		// after wg): its clock is there as long as they ask it.
 		var playbackIndex func() (uint16, bool)
-		if curSpeaker.Load() != nil {
-			playbackIndex = func() (uint16, bool) {
-				if sp := curSpeaker.Load(); sp != nil {
-					return sp.PlaybackIndex()
-				}
-				return 0, false
-			}
+		if sp := curSpeaker.Load(); sp != nil {
+			playbackIndex = sp.PlaybackIndex
 		}
 		startVideoReceiver(&wg, stopCh, videoNetIn, videoPeerScreenOut, playbackIndex)
 	}
@@ -532,6 +496,30 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 
 	started = true
 	return &dataSession{stop: stopFunc, done: done}, nil
+}
+
+// showFrames shows our frames and the peer's on the screen until stopCh
+// (their senders send pictures only, and never close them).
+func showFrames(stopCh <-chan struct{}, self, peer <-chan *codec.TextFrame) {
+	for {
+		select {
+		case <-stopCh:
+			return
+		case tv := <-self:
+			if !mediactrl.VideoEnabled() {
+				continue // one encoded just before the camera went off
+			}
+			if sc := screen.Get(); sc.SetLocal(tv) {
+				sc.Redraw()
+			}
+		case tv := <-peer:
+			callstate.NoteRxVideoFrame() // the figure under the peer's view, every screen's
+			screen.TellRemote(tv)        // those watching the peer apart (api.WatchPeer)
+			if sc := screen.Get(); sc.SetRemote(tv) {
+				sc.Redraw()
+			}
+		}
+	}
 }
 
 // The call's sound devices (a test's own: none opened).
@@ -573,45 +561,18 @@ func startVideoSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 	}
 
 	// ======== Video sender: camera → textFrame layers → UDP ========
-	selfMono := screen.Get().Mono()
-	previewEncoder := initVideoCodec(selfMono)
 	if peer.mono {
 		log.Printf("[video] the peer shows brightness only: sending without colour")
 	}
-	layers := newLayerSender(peer.mono)
+	tx := newVideoTx(pc, stop, stopCh, getPeer, mediaEpoch, videoSelfScreenOut, voice, peer)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-
-		var (
-			sentPkts, sentBytes      uint64
-			frames                   uint64
-			framesSent               int // frames that went to the peer (the caption's)
-			tEncodeLocal, tEncodeNet time.Duration
-			tEyes                    time.Duration // ghost mode's cover
-			cameraOff                bool          // mediactrl turned the camera off
-			peerHidden               bool          // the peer shows none of our video (asked 0x0)
-			eyes                     *ghost.Eyes   // ghost mode: the eyes covered
-			eyesShown                = true
-			sendStart                = time.Now()
-			sendingStarted           = time.Now()
-			guessedSize              bool // the peer's size is ours for it (see peerSizeWait)
-			videoSeq                 byte // the datagram counter
-			lastWhy                  string
-		)
-		// sentAt maps a media index (a frame's capture, on the media clock)
-		// back to the sender's time: the newest such index not after now.
-		sentAt := func(index uint16) time.Duration {
-			now := time.Now()
-			back := (mediaIndex(mediaEpoch, now) - index) & mediaIndexMask
-			return now.Add(-time.Duration(back) * mediaTickDuration).Sub(sendStart)
-		}
-
 		tick := time.NewTicker(time.Second)
-		lastRateSample := time.Now()
 		defer tick.Stop()
 		fpsLimiter := time.NewTicker(time.Second / time.Duration(videoFPSCeiling()))
 		defer fpsLimiter.Stop()
+		tx.pace = fpsLimiter.C
 		// The camera turned off: no frames come (cameraWhileOn stops it),
 		// so it is told here; back on, keyframes.
 		turned := make(chan struct{}, 1)
@@ -626,223 +587,295 @@ func startVideoSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 			select {
 			case <-stopCh:
 				return
-
 			case <-turned:
-				if !mediactrl.VideoEnabled() && !cameraOff {
-					cameraOff = true
-					log.Printf("[video] camera off")
-				}
-
+				tx.turned()
 			case msg := <-callstate.PeerVideoCtl():
-				layers.control(time.Since(sendStart), msg, sentAt)
-				if layers.rc.why != lastWhy {
-					lastWhy = layers.rc.why
-					logs.LogV("[video/udp] rate %.0f kbit/s, cut at %s", layers.rc.rate, lastWhy)
-				}
-
+				tx.control(msg)
 			case <-tick.C:
-				// network TX stats
-				elapsed := time.Since(lastRateSample)
-				if elapsed <= 0 {
-					elapsed = time.Second
-				}
-				rateKBps := (float64(sentBytes) / 1024) / elapsed.Seconds()
-				logs.LogV("[video/udp] tx: %d pkts, %.2f kB/s, rate %.0f kbit/s, grid %dx%d in %d bands",
-					sentPkts, rateKBps, layers.rc.rate, layers.hiCols, layers.hiRows, len(layers.hi))
-				callstate.UpdateTxVideoRate(rateKBps)
-				callstate.UpdateTxVideoFPS(int(float64(framesSent)/elapsed.Seconds() + 0.5))
-				if frames > 0 {
-					logs.LogV("[video/prof] fps=%d encodeLocal=%.1fms encodeNet=%.1fms eyes=%.1fms",
-						frames,
-						float64(tEncodeLocal/time.Millisecond)/float64(frames),
-						float64(tEncodeNet/time.Millisecond)/float64(frames),
-						tEyes.Seconds()*1000/float64(frames),
-					)
-				}
-				sentPkts, sentBytes = 0, 0
-				frames, framesSent = 0, 0
-				tEncodeLocal, tEncodeNet, tEyes = 0, 0, 0
-				lastRateSample = time.Now()
-
+				tx.stats()
 			case frame, ok := <-videoCamIn:
-				if !ok {
+				if !ok || !tx.frame(frame) {
 					return
-				}
-				if frame.Data == nil {
-					continue
-				}
-				// The camera switched off (mediactrl): a frame of it still on
-				// its way goes nowhere, and the peer's pane loses the signal.
-				// Back on, keyframes: the peer may have dropped what it held
-				// meanwhile.
-				if !mediactrl.VideoEnabled() {
-					if !cameraOff {
-						cameraOff = true
-						log.Printf("[video] camera off")
-					}
-					continue
-				}
-				if cameraOff {
-					cameraOff = false
-					layers.forceKeyframes()
-					log.Printf("[video] camera on")
-				}
-				select {
-				case <-fpsLimiter.C:
-				case <-stopCh:
-					return
-				}
-				frames++
-
-				// Ghost mode: the eyes covered, or the last frame so, before
-				// anything else has the frame (our own view too).
-				if !GhostVoice() {
-					eyes, eyesShown = nil, true
-				} else {
-					if eyes == nil {
-						eyes = ghost.NewEyes()
-						eyes.Noise = func(w, h int) []byte { return snow.Pixels(w, h, time.Now()).Y }
-					}
-					var shown bool
-					eyes.Accent = ghost.Accent()
-					start := time.Now()
-					frame.Data, shown = eyes.Frame(frame.Data, frame.Width, frame.Height, time.Since(sendStart))
-					tEyes += time.Since(start)
-					if frame.Data == nil {
-						continue
-					}
-					if shown != eyesShown {
-						eyesShown = shown
-						logs.LogV("[ghost] eyes found: %v", shown)
-					}
-				}
-
-				rawFrame := codec.Frame{
-					Data:   frame.Data,
-					Width:  frame.Width,
-					Height: frame.Height,
-				}
-
-				if sink := selfSink.Load(); sink != nil {
-					(*sink)(rawFrame)
-				}
-				selfCols, selfRows, selfOK := screen.Get().SelfSlot()
-				peerCols, peerRows, peerOK, peerNone := callstate.PeerView()
-				// The peer shows none of our video (protocol 20: it asked
-				// for 0x0): none is sent. Asked again, keyframes: it may
-				// have dropped what it held meanwhile.
-				if peerNone != peerHidden {
-					peerHidden = peerNone
-					if peerHidden {
-						log.Printf("[video] the peer shows none of our video: none sent")
-					} else {
-						layers.forceKeyframes()
-						log.Printf("[video] the peer shows our video again")
-					}
-				}
-				if !peerOK && !peerNone && selfOK && time.Since(sendingStarted) >= peerSizeWait {
-					// The peer has not said what size it shows our video at
-					// (it could not tell, or an older build failed to): send
-					// it at the size we show its video at, rather than
-					// nothing.
-					peerCols, peerRows, peerOK = selfCols, selfRows, true
-					if !guessedSize {
-						log.Printf("[video/udp] the peer has not said what size it shows our video at: sending %dx%d", peerCols, peerRows)
-						guessedSize = true
-					}
-				} else if peerOK && guessedSize {
-					log.Printf("[video/udp] the peer asks for %dx%d now", peerCols, peerRows)
-					guessedSize = false
-				}
-				var addr *net.UDPAddr
-				if peerOK {
-					addr = getPeer()
-				}
-
-				// ----- local preview (self view) -----
-				if selfOK {
-					start := time.Now()
-					// The self view never leaves this process: no palette or payload.
-					// With smooth video in the window: the camera's pixels.
-					var selfView *codec.TextFrame
-					var err error
-					if videoSmooth && screen.Get().Pixels() {
-						selfView = pixelSelfView(rawFrame, selfCols, selfRows)
-					} else {
-						selfView, err = previewEncoder.SelfView(rawFrame, selfCols, selfRows)
-					}
-					tEncodeLocal += time.Since(start)
-					if err != nil {
-						log.Printf("[video/udp] Encode local: %v", err)
-					} else if videoSelfScreenOut != nil {
-						select {
-						case videoSelfScreenOut <- selfView:
-						default:
-							select {
-							case <-videoSelfScreenOut:
-							default:
-							}
-							select {
-							case videoSelfScreenOut <- selfView:
-							default:
-							}
-						}
-					}
-				}
-				if addr == nil {
-					continue
-				}
-
-				// ----- the layers, over the network -----
-				now := time.Since(sendStart)
-				layers.setPane(now, peerCols, peerRows)
-				start := time.Now()
-				packets, err := layers.frame(now, rawFrame)
-				tEncodeNet += time.Since(start)
-				if err != nil {
-					log.Printf("[video/udp] Encode net: %v", err)
-					continue
-				}
-				header := encodeMediaHeader(mediaKindVideo, mediaIndex(mediaEpoch, frame.CapturedAt))
-				if len(packets) > 0 {
-					framesSent++ // nothing changed in it: no packets, not a frame sent
-				}
-				for k := range packets {
-					p := &packets[k]
-					var voiceFirst uint16
-					var voiceFrames [][]byte
-					if k == 0 {
-						// Voice frames waiting for their datagram ride along.
-						voiceFirst, voiceFrames, _ = voice.takeFrames()
-					}
-					out := make([]byte, 0, mediaHeaderBytes+videoSeqBytes+videoFlagsBytes+p.size()+64)
-					out = append(out, header[:]...)
-					out = appendVideoHead(out, videoSeq, voiceFirst, voiceFrames)
-					out = appendLayerHead(out, p.head)
-					out = append(out, p.frame...)
-					// within maxMediaDatagram: the bands are cut to fit it
-					videoSeq++
-					n, err := pc.WriteTo(out, addr)
-					if err != nil {
-						// A lost video datagram is harmless; only a closed socket ends the session.
-						if !isFatalSendError(err) {
-							sendErrLog.report("video", err)
-							continue
-						}
-						log.Printf("[video/udp] send: %v", err)
-						if stop != nil {
-							stop()
-						}
-						return
-					}
-					sentPkts++
-					if n > mediaHeaderBytes {
-						sentBytes += uint64(n - mediaHeaderBytes) // exclude packed media header
-					}
 				}
 			}
 		}
 	}()
+}
+
+// videoTx is the video sender's state (startVideoSender's loop).
+type videoTx struct {
+	pc         net.PacketConn
+	stop       func()
+	stopCh     <-chan struct{}
+	getPeer    func() *net.UDPAddr
+	peerView   func() (cols, rows int, ok, none bool) // callstate.PeerView (a test's own)
+	mediaEpoch time.Time
+	selfOut    chan *codec.TextFrame // our own view
+	voice      *voiceMux
+	layers     *layerSender
+	preview    *codec.Encoder   // our own view's cells
+	pace       <-chan time.Time // a frame may go (videoFPSCeiling)
+
+	sentPkts, sentBytes      uint64
+	frames                   uint64
+	framesSent               int // frames that went to the peer (the caption's)
+	tEncodeLocal, tEncodeNet time.Duration
+	tEyes                    time.Duration // ghost mode's cover
+	cameraOff                bool          // mediactrl turned the camera off
+	peerHidden               bool          // the peer shows none of our video (asked 0x0)
+	eyes                     *ghost.Eyes   // ghost mode: the eyes covered
+	eyesShown                bool
+	sendStart                time.Time
+	sendingStarted           time.Time
+	lastRateSample           time.Time
+	guessedSize              bool // the peer's size is ours for it (see peerSizeWait)
+	videoSeq                 byte // the datagram counter
+	lastWhy                  string
+}
+
+func newVideoTx(pc net.PacketConn, stop func(), stopCh <-chan struct{}, getPeer func() *net.UDPAddr,
+	mediaEpoch time.Time, selfOut chan *codec.TextFrame, voice *voiceMux, peer videoPeer) *videoTx {
+	now := time.Now()
+	return &videoTx{pc: pc, stop: stop, stopCh: stopCh, getPeer: getPeer, peerView: callstate.PeerView, mediaEpoch: mediaEpoch,
+		selfOut: selfOut, voice: voice, layers: newLayerSender(peer.mono), preview: initVideoCodec(screen.Get().Mono()),
+		eyesShown: true, sendStart: now, sendingStarted: now, lastRateSample: now}
+}
+
+// sentAt maps a media index (a frame's capture, on the media clock) back
+// to the sender's time: the newest such index not after now.
+func (t *videoTx) sentAt(index uint16) time.Duration {
+	now := time.Now()
+	back := (mediaIndex(t.mediaEpoch, now) - index) & mediaIndexMask
+	return now.Add(-time.Duration(back) * mediaTickDuration).Sub(t.sendStart)
+}
+
+// turned: the camera's switch moved.
+func (t *videoTx) turned() {
+	if !mediactrl.VideoEnabled() && !t.cameraOff {
+		t.cameraOff = true
+		log.Printf("[video] camera off")
+	}
+}
+
+// control takes a message from the peer's receiver.
+func (t *videoTx) control(msg []byte) {
+	t.layers.control(time.Since(t.sendStart), msg, t.sentAt)
+	if t.layers.rc.why != t.lastWhy {
+		t.lastWhy = t.layers.rc.why
+		logs.LogV("[video/udp] rate %.0f kbit/s, cut at %s", t.layers.rc.rate, t.lastWhy)
+	}
+}
+
+// stats logs and publishes the second's sending.
+func (t *videoTx) stats() {
+	elapsed := time.Since(t.lastRateSample)
+	rateKBps := kbPerSecond(t.sentBytes, elapsed)
+	logs.LogV("[video/udp] tx: %d pkts, %.2f kB/s, rate %.0f kbit/s, grid %dx%d in %d bands",
+		t.sentPkts, rateKBps, t.layers.rc.rate, t.layers.hiCols, t.layers.hiRows, len(t.layers.hi))
+	callstate.UpdateTxVideoRate(rateKBps)
+	callstate.UpdateTxVideoFPS(int(float64(t.framesSent)/elapsed.Seconds() + 0.5))
+	if t.frames > 0 {
+		logs.LogV("[video/prof] fps=%d encodeLocal=%.1fms encodeNet=%.1fms eyes=%.1fms",
+			t.frames,
+			float64(t.tEncodeLocal/time.Millisecond)/float64(t.frames),
+			float64(t.tEncodeNet/time.Millisecond)/float64(t.frames),
+			t.tEyes.Seconds()*1000/float64(t.frames),
+		)
+	}
+	t.sentPkts, t.sentBytes = 0, 0
+	t.frames, t.framesSent = 0, 0
+	t.tEncodeLocal, t.tEncodeNet, t.tEyes = 0, 0, 0
+	t.lastRateSample = time.Now()
+}
+
+// kbPerSecond is n bytes over elapsed in kB/s (a second when no time
+// passed: a clock that did not move).
+func kbPerSecond(n uint64, elapsed time.Duration) float64 {
+	if elapsed <= 0 {
+		elapsed = time.Second
+	}
+	return float64(n) / 1024 / elapsed.Seconds()
+}
+
+// frame sends a camera frame (and shows it in our own view); false: the
+// sender stops.
+func (t *videoTx) frame(frame device.CameraFrame) bool {
+	if frame.Data == nil {
+		return true
+	}
+	// The camera switched off (mediactrl): a frame of it still on its way
+	// goes nowhere, and the peer's pane loses the signal. Back on,
+	// keyframes: the peer may have dropped what it held meanwhile.
+	if !mediactrl.VideoEnabled() {
+		t.turned()
+		return true
+	}
+	if t.cameraOff {
+		t.cameraOff = false
+		t.layers.forceKeyframes()
+		log.Printf("[video] camera on")
+	}
+	select {
+	case <-t.pace:
+	case <-t.stopCh:
+		return false
+	}
+	t.frames++
+
+	// Ghost mode: the eyes covered, or the last frame so, before anything
+	// else has the frame (our own view too).
+	if !GhostVoice() {
+		t.eyes, t.eyesShown = nil, true
+	} else {
+		if t.eyes == nil {
+			t.eyes = ghost.NewEyes()
+			t.eyes.Noise = eyesNoise
+		}
+		var shown bool
+		t.eyes.Accent = ghost.Accent()
+		start := time.Now()
+		frame.Data, shown = t.eyes.Frame(frame.Data, frame.Width, frame.Height, time.Since(t.sendStart))
+		t.tEyes += time.Since(start)
+		if frame.Data == nil {
+			return true
+		}
+		if shown != t.eyesShown {
+			t.eyesShown = shown
+			logs.LogV("[ghost] eyes found: %v", shown)
+		}
+	}
+
+	rawFrame := codec.Frame{Data: frame.Data, Width: frame.Width, Height: frame.Height}
+	if sink := selfSink.Load(); sink != nil {
+		(*sink)(rawFrame)
+	}
+	selfCols, selfRows, selfOK := screen.Get().SelfSlot()
+	peerCols, peerRows, peerOK, peerNone := t.peerView()
+	// The peer shows none of our video (protocol 20: it asked for 0x0):
+	// none is sent. Asked again, keyframes: it may have dropped what it
+	// held meanwhile.
+	if peerNone != t.peerHidden {
+		t.peerHidden = peerNone
+		if t.peerHidden {
+			log.Printf("[video] the peer shows none of our video: none sent")
+		} else {
+			t.layers.forceKeyframes()
+			log.Printf("[video] the peer shows our video again")
+		}
+	}
+	if !peerOK && !peerNone && selfOK && time.Since(t.sendingStarted) >= peerSizeWait {
+		// The peer has not said what size it shows our video at (it could
+		// not tell, or an older build failed to): send it at the size we
+		// show its video at, rather than nothing.
+		peerCols, peerRows, peerOK = selfCols, selfRows, true
+		if !t.guessedSize {
+			log.Printf("[video/udp] the peer has not said what size it shows our video at: sending %dx%d", peerCols, peerRows)
+			t.guessedSize = true
+		}
+	} else if peerOK && t.guessedSize {
+		log.Printf("[video/udp] the peer asks for %dx%d now", peerCols, peerRows)
+		t.guessedSize = false
+	}
+	var addr *net.UDPAddr
+	if peerOK {
+		addr = t.getPeer()
+	}
+
+	// ----- local preview (self view) -----
+	if selfOK {
+		t.showSelf(rawFrame, selfCols, selfRows)
+	}
+	if addr == nil {
+		return true
+	}
+
+	// ----- the layers, over the network -----
+	now := time.Since(t.sendStart)
+	t.layers.setPane(now, peerCols, peerRows)
+	start := time.Now()
+	packets, err := t.layers.frame(now, rawFrame)
+	t.tEncodeNet += time.Since(start)
+	if err != nil {
+		log.Printf("[video/udp] Encode net: %v", err)
+		return true
+	}
+	header := encodeMediaHeader(mediaKindVideo, mediaIndex(t.mediaEpoch, frame.CapturedAt))
+	if len(packets) > 0 {
+		t.framesSent++ // nothing changed in it: no packets, not a frame sent
+	}
+	for k := range packets {
+		p := &packets[k]
+		var voiceFirst uint16
+		var voiceFrames [][]byte
+		if k == 0 {
+			// Voice frames waiting for their datagram ride along.
+			voiceFirst, voiceFrames, _ = t.voice.takeFrames()
+		}
+		out := make([]byte, 0, mediaHeaderBytes+videoSeqBytes+videoFlagsBytes+p.size()+64)
+		out = append(out, header[:]...)
+		out = appendVideoHead(out, t.videoSeq, voiceFirst, voiceFrames)
+		out = appendLayerHead(out, p.head)
+		out = append(out, p.frame...)
+		// within maxMediaDatagram: the bands are cut to fit it
+		t.videoSeq++
+		n, err := t.pc.WriteTo(out, addr)
+		if err != nil {
+			// A lost video datagram is harmless; only a closed socket ends the session.
+			if !isFatalSendError(err) {
+				sendErrLog.report("video", err)
+				continue
+			}
+			log.Printf("[video/udp] send: %v", err)
+			if t.stop != nil {
+				t.stop()
+			}
+			return false
+		}
+		t.sentPkts++
+		if n > mediaHeaderBytes {
+			t.sentBytes += uint64(n - mediaHeaderBytes) // exclude packed media header
+		}
+	}
+	return true
+}
+
+// eyesNoise is ghost mode's noise where the eyes are covered: a TV's snow.
+func eyesNoise(w, h int) []byte { return snow.Pixels(w, h, time.Now()).Y }
+
+// showSelf shows the frame in our own view, cols x rows cells. The self
+// view never leaves this process: no palette or payload. With smooth video
+// in the window: the camera's pixels.
+func (t *videoTx) showSelf(f codec.Frame, cols, rows int) {
+	start := time.Now()
+	var selfView *codec.TextFrame
+	var err error
+	if videoSmooth && screen.Get().Pixels() {
+		selfView = pixelSelfView(f, cols, rows)
+	} else {
+		selfView, err = t.preview.SelfView(f, cols, rows)
+	}
+	t.tEncodeLocal += time.Since(start)
+	if err != nil {
+		log.Printf("[video/udp] Encode local: %v", err)
+		return
+	}
+	if t.selfOut != nil {
+		showLatest(t.selfOut, selfView)
+	}
+}
+
+// showLatest puts f in out, in place of one waiting there: the screen
+// shows the newest (this goroutine out's only writer, so then there is room).
+func showLatest(out chan *codec.TextFrame, f *codec.TextFrame) {
+	select {
+	case out <- f:
+	default:
+		select {
+		case <-out:
+		default: // the screen took it meanwhile
+		}
+		out <- f
+	}
 }
 
 // startReceiver launches a goroutine that reads UDP packets, demuxes frame types, and forwards
@@ -869,13 +902,9 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 			if !force && elapsed < time.Second {
 				return
 			}
-			if elapsed <= 0 {
-				elapsed = time.Second
-			}
-			seconds := elapsed.Seconds()
 
 			if useVoice {
-				audioRate := (float64(rxAudioBytes) / 1024) / seconds
+				audioRate := kbPerSecond(rxAudioBytes, elapsed)
 				logs.LogV("[voice/udp] rx: %d pkts, %.2f kB/s", rxAudioPkts, audioRate)
 				callstate.UpdateRxAudioRate(audioRate)
 				rxAudioPkts, rxAudioBytes = 0, 0
@@ -886,7 +915,7 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 					mediaIndexDelta(lastRxAudio, lastRxVideo)*int32(mediaTickDuration/time.Millisecond))
 			}
 			if useVideo {
-				videoRate := (float64(rxVideoBytes) / 1024) / seconds
+				videoRate := kbPerSecond(rxVideoBytes, elapsed)
 				logs.LogV("[video/udp] rx: %d pkts, %.2f kB/s", rxVideoPkts, videoRate)
 				callstate.UpdateRxVideoRate(videoRate)
 				rxVideoPkts, rxVideoBytes = 0, 0
@@ -1099,172 +1128,177 @@ func startAudioReceiver(wg *sync.WaitGroup, dec audioDecoder, frameSamples int,
 func startVideoReceiver(wg *sync.WaitGroup,
 	stopCh <-chan struct{}, netVideoIn <-chan []byte, screenOut chan *codec.TextFrame,
 	playbackIndex func() (uint16, bool)) {
-	layers := newLayerReceiver(callstate.SendVideoCtl)
+	rx := newVideoRx(screenOut, playbackIndex)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		type timedFrame struct {
-			index uint16
-			frame *codec.TextFrame
-		}
-		queue := make([]timedFrame, 0, videoMaxQueuedFrames)
-		lastFrameAt := time.Time{}
-		var loss videoLossMeter
-		var (
-			playbackSeen     bool
-			lastPlayback     uint16
-			lastPlaybackMove time.Time
-		)
 		ticker := time.NewTicker(4 * time.Millisecond)
 		defer ticker.Stop()
-
-		display := func(frame *codec.TextFrame) {
-			if frame == nil || screenOut == nil {
-				return
-			}
-			select {
-			case screenOut <- frame:
-			default:
-				select {
-				case <-screenOut:
-				default:
-				}
-				select {
-				case screenOut <- frame:
-				default:
-				}
-			}
-		}
-
-		var syncLogAt time.Time
-		var newestIndex uint16
-		var haveNewest bool
-		presentDue := func() {
-			if now := time.Now(); haveNewest && playbackIndex != nil && now.Sub(syncLogAt) >= time.Second {
-				syncLogAt = now
-				cur, ok := playbackIndex()
-				logs.LogV("[av/sync] newest video - playback = %d ms (clock ok=%v), queued %d",
-					mediaIndexDelta(newestIndex, cur)*int32(mediaTickDuration/time.Millisecond), ok, len(queue))
-			}
-			// Muting the peer (mediactrl) silences its sound only: its video
-			// goes on, shown as it arrives once the audio clock stops.
-			if len(queue) == 0 {
-				return
-			}
-			if playbackIndex == nil {
-				display(queue[len(queue)-1].frame)
-				queue = queue[:0]
-				return
-			}
-			current, ok := playbackIndex()
-			now := time.Now()
-			if ok && (!playbackSeen || current != lastPlayback) {
-				playbackSeen = true
-				lastPlayback = current
-				lastPlaybackMove = now
-			}
-			// Without a running audio clock (peer mic muted, DTX silence,
-			// speaker underrun) there is nothing to sync to: show the newest
-			// frame instead of holding video until audio resumes.
-			if !ok || now.Sub(lastPlaybackMove) > videoAudioClockStall ||
-				mediaIndexDelta(queue[0].index, current) > videoMaxLeadTicks {
-				display(queue[len(queue)-1].frame)
-				queue = queue[:0]
-				return
-			}
-			selected := -1
-			for i := range queue {
-				if mediaIndexDelta(current, queue[i].index) >= 0 {
-					selected = i
-				}
-			}
-			if selected < 0 {
-				return
-			}
-			candidate := queue[selected]
-			queue = append(queue[:0], queue[selected+1:]...)
-			// Allow for network transit delay reported by the TCP ping, while
-			// still dropping frames that are too old to be useful for sync.
-			staleLimit := videoBaseStaleThreshold + callstate.PeerLatencySnapshot()
-			if staleLimit > videoMaxStaleThreshold {
-				staleLimit = videoMaxStaleThreshold
-			}
-			staleTicks := int32((staleLimit + mediaTickDuration - 1) / mediaTickDuration)
-			if mediaIndexDelta(current, candidate.index) <= staleTicks {
-				display(candidate.frame)
-			} else {
-				loss.late(1) // arrived after its sound had played
-			}
-		}
-
-		// drain decodes what is due and queues the picture for its time.
-		drain := func(now time.Time) {
-			changed, index := layers.drain(now)
-			if !changed {
-				return
-			}
-			tv := layers.picture()
-			if tv == nil {
-				return
-			}
-			newestIndex, haveNewest = index, true
-			// A frame's bands come in datagrams of their own, decoded in
-			// separate drains: each one updates its frame's picture in the
-			// queue rather than queueing another. Otherwise a frame took a
-			// slot per band, the queue held a fraction of a second instead of
-			// the span the sound runs behind, and the frames for the sound
-			// were dropped (as lost) before their time.
-			for i := len(queue) - 1; i >= 0; i-- {
-				if queue[i].index == index {
-					queue[i].frame = tv
-					return
-				}
-			}
-			queue = append(queue, timedFrame{index: index, frame: tv})
-			sort.Slice(queue, func(i, j int) bool {
-				return mediaIndexDelta(queue[i].index, queue[j].index) < 0
-			})
-			// Frames wait here for the audio playback clock, which runs behind
-			// arrival by the jitter buffer plus device latency, so the queue
-			// must hold more than that span of frames.
-			if len(queue) > videoMaxQueuedFrames {
-				loss.late(len(queue) - videoMaxQueuedFrames)
-				queue = queue[len(queue)-videoMaxQueuedFrames:]
-				logs.LogV("[video/udp] drop stale queued frame")
-			}
-		}
-
 		for {
 			select {
 			case <-stopCh:
 				return
 			case <-ticker.C:
 				now := time.Now()
-				drain(now)
-				layers.report(now)
-				presentDue()
+				rx.drain(now)
+				rx.layers.report(now)
+				rx.presentDue()
 			case pkt, ok := <-netVideoIn:
 				if !ok {
 					return
 				}
-				if len(pkt) <= mediaIndexBytes+videoSeqBytes {
-					continue
-				}
-				index := uint16(pkt[0])<<8 | uint16(pkt[1])
-				if !lastFrameAt.IsZero() && time.Since(lastFrameAt) >= time.Duration(mediaIndexHalf)*mediaTickDuration {
-					queue = queue[:0]
-				}
-				now := time.Now()
-				lastFrameAt = now
-				seq := pkt[mediaIndexBytes]
-				loss.observe(seq, now)
-				loss.report(now)
-				if err := layers.arrive(now, seq, index, pkt[mediaIndexBytes+videoSeqBytes:]); err != nil {
-					logs.LogV("[video/udp] %v", err)
-					continue
-				}
-				drain(now)
+				rx.packet(pkt)
 			}
 		}
 	}()
+}
+
+// videoRx is the video receiver's state (startVideoReceiver's loop): the
+// bands decoded, the pictures waiting for their sound.
+type videoRx struct {
+	layers        *layerReceiver
+	screenOut     chan *codec.TextFrame
+	playbackIndex func() (uint16, bool) // the sound's clock (nil: none)
+	queue         []timedFrame
+	lastFrameAt   time.Time
+	loss          videoLossMeter
+
+	playbackSeen     bool
+	lastPlayback     uint16
+	lastPlaybackMove time.Time
+	syncLogAt        time.Time
+	newestIndex      uint16
+	haveNewest       bool
+}
+
+// timedFrame is a picture waiting for its sound: its media index.
+type timedFrame struct {
+	index uint16
+	frame *codec.TextFrame
+}
+
+func newVideoRx(screenOut chan *codec.TextFrame, playbackIndex func() (uint16, bool)) *videoRx {
+	return &videoRx{layers: newLayerReceiver(callstate.SendVideoCtl), screenOut: screenOut,
+		playbackIndex: playbackIndex, queue: make([]timedFrame, 0, videoMaxQueuedFrames)}
+}
+
+// display shows a picture.
+func (r *videoRx) display(frame *codec.TextFrame) {
+	if frame != nil && r.screenOut != nil {
+		showLatest(r.screenOut, frame)
+	}
+}
+
+// presentDue shows the picture whose sound plays now.
+func (r *videoRx) presentDue() {
+	if now := time.Now(); r.haveNewest && r.playbackIndex != nil && now.Sub(r.syncLogAt) >= time.Second {
+		r.syncLogAt = now
+		cur, ok := r.playbackIndex()
+		logs.LogV("[av/sync] newest video - playback = %d ms (clock ok=%v), queued %d",
+			mediaIndexDelta(r.newestIndex, cur)*int32(mediaTickDuration/time.Millisecond), ok, len(r.queue))
+	}
+	// Muting the peer (mediactrl) silences its sound only: its video goes
+	// on, shown as it arrives once the audio clock stops.
+	if len(r.queue) == 0 {
+		return
+	}
+	if r.playbackIndex == nil {
+		r.display(r.queue[len(r.queue)-1].frame)
+		r.queue = r.queue[:0]
+		return
+	}
+	current, ok := r.playbackIndex()
+	now := time.Now()
+	if ok && (!r.playbackSeen || current != r.lastPlayback) {
+		r.playbackSeen = true
+		r.lastPlayback = current
+		r.lastPlaybackMove = now
+	}
+	// Without a running audio clock (peer mic muted, DTX silence, speaker
+	// underrun) there is nothing to sync to: show the newest frame instead
+	// of holding video until audio resumes.
+	if !ok || now.Sub(r.lastPlaybackMove) > videoAudioClockStall ||
+		mediaIndexDelta(r.queue[0].index, current) > videoMaxLeadTicks {
+		r.display(r.queue[len(r.queue)-1].frame)
+		r.queue = r.queue[:0]
+		return
+	}
+	selected := -1
+	for i := range r.queue {
+		if mediaIndexDelta(current, r.queue[i].index) >= 0 {
+			selected = i
+		}
+	}
+	if selected < 0 {
+		return
+	}
+	candidate := r.queue[selected]
+	r.queue = append(r.queue[:0], r.queue[selected+1:]...)
+	// Allow for network transit delay reported by the TCP ping, while
+	// still dropping frames that are too old to be useful for sync.
+	staleLimit := min(videoBaseStaleThreshold+callstate.PeerLatencySnapshot(), videoMaxStaleThreshold)
+	staleTicks := int32((staleLimit + mediaTickDuration - 1) / mediaTickDuration)
+	if mediaIndexDelta(current, candidate.index) <= staleTicks {
+		r.display(candidate.frame)
+	} else {
+		r.loss.late(1) // arrived after its sound had played
+	}
+}
+
+// drain decodes what is due and queues the picture for its time.
+func (r *videoRx) drain(now time.Time) {
+	changed, index := r.layers.drain(now)
+	if !changed {
+		return
+	}
+	tv := r.layers.picture()
+	if tv == nil {
+		return
+	}
+	r.newestIndex, r.haveNewest = index, true
+	// A frame's bands come in datagrams of their own, decoded in separate
+	// drains: each one updates its frame's picture in the queue rather
+	// than queueing another. Otherwise a frame took a slot per band, the
+	// queue held a fraction of a second instead of the span the sound runs
+	// behind, and the frames for the sound were dropped (as lost) before
+	// their time.
+	for i := len(r.queue) - 1; i >= 0; i-- {
+		if r.queue[i].index == index {
+			r.queue[i].frame = tv
+			return
+		}
+	}
+	r.queue = append(r.queue, timedFrame{index: index, frame: tv})
+	sort.Slice(r.queue, func(i, j int) bool {
+		return mediaIndexDelta(r.queue[i].index, r.queue[j].index) < 0
+	})
+	// Frames wait here for the audio playback clock, which runs behind
+	// arrival by the jitter buffer plus device latency, so the queue must
+	// hold more than that span of frames.
+	if len(r.queue) > videoMaxQueuedFrames {
+		r.loss.late(len(r.queue) - videoMaxQueuedFrames)
+		r.queue = r.queue[len(r.queue)-videoMaxQueuedFrames:]
+		logs.LogV("[video/udp] drop stale queued frame")
+	}
+}
+
+// packet takes a video datagram (media index, frame counter, frame).
+func (r *videoRx) packet(pkt []byte) {
+	if len(pkt) <= mediaIndexBytes+videoSeqBytes {
+		return
+	}
+	index := uint16(pkt[0])<<8 | uint16(pkt[1])
+	if !r.lastFrameAt.IsZero() && time.Since(r.lastFrameAt) >= time.Duration(mediaIndexHalf)*mediaTickDuration {
+		r.queue = r.queue[:0]
+	}
+	now := time.Now()
+	r.lastFrameAt = now
+	seq := pkt[mediaIndexBytes]
+	r.loss.observe(seq, now)
+	r.loss.report(now)
+	if err := r.layers.arrive(now, seq, index, pkt[mediaIndexBytes+videoSeqBytes:]); err != nil {
+		logs.LogV("[video/udp] %v", err)
+		return
+	}
+	r.drain(now)
 }

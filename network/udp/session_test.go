@@ -46,7 +46,7 @@ func fakeDevices(t *testing.T) {
 	sp, mic, sv := startSpeaker, startMic, startSystemVoice
 	t.Cleanup(func() { startSpeaker, startMic, startSystemVoice = sp, mic, sv })
 	startSpeaker = func(int, int, int, int, int, *device.PlaybackQueue, <-chan struct{}, func([]int16), func()) (*device.Speaker, error) {
-		return nil, nil
+		return &device.Speaker{}, nil // opens nothing, its clock never runs
 	}
 	startMic = func(ctx context.Context, rate, _ int) (<-chan device.AudioCaptureFrame, error) {
 		out := make(chan device.AudioCaptureFrame, 8)
@@ -362,9 +362,11 @@ func TestSessionStartup(t *testing.T) {
 		onStop() // the speaker gone at once
 		return nil, nil
 	}
+	SetMicrophone(false) // no microphone to fail first
 	if _, err := start(); err == nil {
 		t.Fatal("a call stopped while it started")
 	}
+	SetMicrophone(true)
 	if SetAudioCodec("nonesuch") == nil {
 		t.Fatal("a codec of none")
 	}

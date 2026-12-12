@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/svanichkin/saycore/core/screen"
 	"image"
-	"image/color"
 	"log"
 	"math"
 	"sync/atomic"
@@ -401,7 +400,6 @@ type smoothRx struct {
 	dec   *babe.SplitVideoDecoder
 	cells *codec.Encoder
 	data  []byte
-	pix   [3][]byte     // the picture's planes when it came as RGBA
 	last  *codec.Pixels // the picture shown last (its own planes: a heartbeat shows it again)
 	tf    *codec.TextFrame
 	tfC   [3]int // tf's columns, rows and whether in pixels
@@ -432,9 +430,7 @@ func (r *smoothRx) Decode(data []byte) (*codec.TextFrame, error) {
 		return nil, err
 	}
 	// The picture shown (as Babe's BabeCam shows it), not the reference.
-	if y, cb, cr, err = r.shown(w, h, y, cb, cr); err != nil {
-		return nil, err
-	}
+	y, cb, cr = r.shown(w, h, y, cb, cr)
 	// The frame's own planes: the decoder's are its own until its next
 	// Decode, and the frame waits for its sound (av/sync: some 6 frames
 	// queued). Shared, a frame waiting showed a later one's picture: on a
@@ -483,37 +479,14 @@ func (r *smoothRx) render(cols, rows int) (*codec.TextFrame, error) {
 }
 
 // shown is the planes of the picture the frame just decoded shows
-// (babe.SplitVideoDecoder.PictureNative: 4:4:4 planes, or an RGBA turned
-// into them by JFIF's formula); the decoded planes when neither.
-func (r *smoothRx) shown(w, h int, y, cb, cr []byte) ([]byte, []byte, []byte, error) {
-	im, err := r.dec.PictureNative()
-	if err != nil {
-		return nil, nil, nil, err
+// (babe.SplitVideoDecoder.PictureNative: 4:4:4 planes); the decoded planes
+// when they are not the frame's own size and stride (Babe's colour planes
+// come with a stride of their own). PictureNative fails only when no planes
+// were drawn since it was asked last: never here, Decode just drew them.
+func (r *smoothRx) shown(w, h int, y, cb, cr []byte) ([]byte, []byte, []byte) {
+	im, _ := r.dec.PictureNative()
+	if p, ok := im.(*image.YCbCr); ok && p.SubsampleRatio == image.YCbCrSubsampleRatio444 && p.Rect.Dx() == w && p.Rect.Dy() == h && p.YStride == w && p.CStride == w {
+		return p.Y[:w*h], p.Cb[:w*h], p.Cr[:w*h]
 	}
-	switch p := im.(type) {
-	case *image.YCbCr:
-		if p.SubsampleRatio == image.YCbCrSubsampleRatio444 && p.Rect.Dx() == w && p.Rect.Dy() == h && p.YStride == w && p.CStride == w {
-			return p.Y[:w*h], p.Cb[:w*h], p.Cr[:w*h], nil
-		}
-	case *image.RGBA:
-		if p.Rect.Dx() == w && p.Rect.Dy() == h {
-			for c := range r.pix {
-				if cap(r.pix[c]) < w*h {
-					r.pix[c] = make([]byte, w*h)
-				}
-				r.pix[c] = r.pix[c][:w*h]
-			}
-			for py := range h {
-				row := p.Pix[py*p.Stride:]
-				for px := range w {
-					o := 4 * px
-					yy, u, v := color.RGBToYCbCr(row[o], row[o+1], row[o+2])
-					i := py*w + px
-					r.pix[0][i], r.pix[1][i], r.pix[2][i] = yy, u, v
-				}
-			}
-			return r.pix[0], r.pix[1], r.pix[2], nil
-		}
-	}
-	return y, cb, cr, nil
+	return y, cb, cr
 }

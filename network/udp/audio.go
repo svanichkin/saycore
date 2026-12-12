@@ -309,46 +309,31 @@ func initAudioCodec(name string) (audioEncoder, audioDecoder, int, error) {
 			&g722AudioDecoder{decoder: g722.NewDecoder(g722Rate, g722Options)}, frameSamples, nil
 	}
 	if name == "amrnb" {
-		enc, err := amrnb.NewEncoder(amrnb.EncoderConfig{
+		// The settings are constants: they cannot fail (must).
+		enc := must(amrnb.NewEncoder(amrnb.EncoderConfig{
 			Mode:         amrnb.Mode0475,
 			OctetAligned: true,
 			DTX:          true,
-		})
-		if err != nil {
-			return nil, nil, 0, err
-		}
+		}))
 		dec := amrnb.NewDecoder(amrnb.DecoderConfig{OctetAligned: true})
 		return amrAudioEncoder{encoder: enc}, amrAudioDecoder{decoder: dec}, amrnb.FrameSamples, nil
 	}
 	if name != "opus" {
 		return nil, nil, 0, fmt.Errorf("unsupported audio codec %q", name)
 	}
-	enc, err := gopus.NewEncoder(gopus.EncoderConfig{
+	enc := must(gopus.NewEncoder(gopus.EncoderConfig{
 		SampleRate:  audioSampleRate,
 		Channels:    audioChannels,
 		Application: gopus.ApplicationVoIP,
-	})
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	if err := enc.SetBitrate(audioBitrate); err != nil {
-		return nil, nil, 0, err
-	}
-	if err := enc.SetComplexity(10); err != nil {
-		return nil, nil, 0, err
-	}
-	if err := enc.SetSignal(gopus.SignalVoice); err != nil {
-		return nil, nil, 0, err
-	}
+	}))
+	must(0, enc.SetBitrate(audioBitrate))
+	must(0, enc.SetComplexity(10))
+	must(0, enc.SetSignal(gopus.SignalVoice))
 	enc.SetVBR(true)
 	enc.SetVBRConstraint(true)
 	enc.SetDTX(true)
 	enc.SetFEC(false)
-
-	dec, err := gopus.NewDecoder(gopus.DefaultDecoderConfig(audioSampleRate, audioChannels))
-	if err != nil {
-		return nil, nil, 0, err
-	}
+	dec := must(gopus.NewDecoder(gopus.DefaultDecoderConfig(audioSampleRate, audioChannels)))
 
 	return opusAudioEncoder{encoder: enc}, opusAudioDecoder{decoder: dec}, audioSampleRate * audioFrameMillis / 1000, nil
 }
@@ -367,4 +352,13 @@ func (a *audioEcho) skipCapture(samples int) {
 	}
 	a.refDiscontinuity = true
 	a.refMu.Unlock()
+}
+
+// must is v of a call whose arguments are constants, so that it cannot
+// fail: its error is a mistake in them (it panics, as regexp.MustCompile).
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

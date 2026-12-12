@@ -20,16 +20,12 @@ func newMediaPacketConn(pc net.PacketConn, stop <-chan struct{}) *mediaPacketCon
 
 func (c *mediaPacketConn) WriteTo(data []byte, addr net.Addr) (int, error) {
 	select {
-	case <-c.stop:
-		return 0, net.ErrClosed
-	default:
-	}
-	select {
 	case c.writer <- struct{}{}:
 	case <-c.stop:
 		return 0, net.ErrClosed
 	}
 	defer func() { <-c.writer }()
+	// The turn taken as the stop came (select picks either): still stopped.
 	select {
 	case <-c.stop:
 		return 0, net.ErrClosed

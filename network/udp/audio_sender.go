@@ -43,6 +43,12 @@ func startAudioSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 	}
 	packets := make(chan audioDatagram, audioSendQueueFrames)
 	var dropped atomic.Uint64
+	// Consecutive frames share a datagram, or ride in a video datagram
+	// (see audioBundler, voiceMux).
+	if voice == nil {
+		voice = &voiceMux{}
+	}
+	tx := &voiceTx{pc: pc, stop: stop, stopCh: stopCh, bundle: voice, dropped: &dropped}
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
@@ -50,80 +56,31 @@ func startAudioSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
 		last := time.Now()
-		var bytes, count uint64
-		// Consecutive frames share a datagram, or ride in a video datagram
-		// (see audioBundler, voiceMux).
-		bundle := voice
-		if bundle == nil {
-			bundle = &voiceMux{}
-		}
-		var addr *net.UDPAddr
-		send := func(data []byte) bool {
-			if data == nil || addr == nil {
-				return true
-			}
-			n, err := pc.WriteTo(data, addr)
-			if err != nil {
-				if !isFatalSendError(err) {
-					sendErrLog.report("voice", err)
-					return true
-				}
-				log.Printf("[voice/udp] write error: %v", err)
-				if stop != nil {
-					stop()
-				}
-				return false
-			}
-			count++
-			if n > mediaHeaderBytes {
-				bytes += uint64(n - mediaHeaderBytes)
-			}
-			return true
-		}
 		for {
 			// A frame whose wait is over goes now, whatever woke us.
-			if !send(bundle.due(time.Now())) {
+			if !tx.send(voice.due(time.Now())) {
 				return
 			}
 			var flushC <-chan time.Time
-			if dl := bundle.pendingDeadline(); !dl.IsZero() {
+			if dl := voice.pendingDeadline(); !dl.IsZero() {
 				flushC = time.After(time.Until(dl))
 			}
 			select {
 			case <-stopCh:
 				return
-			case <-flushC:
-				if !send(bundle.due(time.Now())) {
-					return
-				}
+			case <-flushC: // what is due goes at the loop's top
 			case <-tick.C:
-				rate := float64(bytes) / 1024 / time.Since(last).Seconds()
-				logs.LogV("[voice/udp] tx: %d pkts, %.2f kB/s, %d stale/full-queue drops", count, rate, dropped.Swap(0))
+				rate := float64(tx.bytes) / 1024 / time.Since(last).Seconds()
+				logs.LogV("[voice/udp] tx: %d pkts, %.2f kB/s, %d stale/full-queue drops", tx.count, rate, dropped.Swap(0))
 				callstate.UpdateTxAudioRate(rate)
-				bytes, count, last = 0, 0, time.Now()
+				tx.bytes, tx.count, last = 0, 0, time.Now()
 			case pkt, ok := <-packets:
 				if !ok {
-					send(bundle.take()) // the frames still waiting for a partner
+					tx.send(voice.take()) // the frames still waiting for a partner
 					return
 				}
-				if time.Since(pkt.queuedAt) > audioSendMaxAge {
-					dropped.Add(1)
-					continue
-				}
-				select {
-				case <-stopCh:
+				if !tx.packet(pkt) {
 					return
-				default:
-				}
-				_, index, ok := decodeMediaHeader(pkt.data)
-				if !ok {
-					continue
-				}
-				addr = pkt.addr
-				for _, data := range bundle.add(index, pkt.data[mediaHeaderBytes:], time.Now()) {
-					if !send(data) {
-						return
-					}
 				}
 			}
 		}
@@ -237,16 +194,15 @@ func startAudioSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 							select {
 							case packets <- pkt:
 							default:
+								// Full: the oldest goes (unless the sender
+								// took one meanwhile); then there is room, this
+								// goroutine the queue's only writer.
 								select {
 								case <-packets:
 									dropped.Add(1)
 								default:
 								}
-								select {
-								case packets <- pkt:
-								default:
-									dropped.Add(1)
-								}
+								packets <- pkt
 							}
 						}
 					}
@@ -256,4 +212,62 @@ func startAudioSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 			}
 		}
 	}()
+}
+
+// voiceTx sends the voice datagrams (startAudioSender's sending side).
+type voiceTx struct {
+	pc           net.PacketConn
+	stop         func()
+	stopCh       <-chan struct{}
+	bundle       *voiceMux
+	addr         *net.UDPAddr // the peer, as the newest frame went to
+	bytes, count uint64       // sent since the rate's last log
+	dropped      *atomic.Uint64
+}
+
+// send sends a datagram (nil, or no peer yet: nothing); false when the
+// socket is closed: the session stops.
+func (t *voiceTx) send(data []byte) bool {
+	if data == nil || t.addr == nil {
+		return true
+	}
+	n, err := t.pc.WriteTo(data, t.addr)
+	if err != nil {
+		if !isFatalSendError(err) {
+			sendErrLog.report("voice", err)
+			return true
+		}
+		log.Printf("[voice/udp] write error: %v", err)
+		if t.stop != nil {
+			t.stop()
+		}
+		return false
+	}
+	t.count++
+	if n > mediaHeaderBytes {
+		t.bytes += uint64(n - mediaHeaderBytes)
+	}
+	return true
+}
+
+// packet takes an encoded frame from the queue into the bundle, sending
+// what is full; false: the sender stops.
+func (t *voiceTx) packet(pkt audioDatagram) bool {
+	if time.Since(pkt.queuedAt) > audioSendMaxAge {
+		t.dropped.Add(1)
+		return true
+	}
+	select {
+	case <-t.stopCh:
+		return false
+	default:
+	}
+	_, index, _ := decodeMediaHeader(pkt.data) // the encoder's own header: always one
+	t.addr = pkt.addr
+	for _, data := range t.bundle.add(index, pkt.data[mediaHeaderBytes:], time.Now()) {
+		if !t.send(data) {
+			return false
+		}
+	}
+	return true
 }

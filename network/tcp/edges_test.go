@@ -130,6 +130,11 @@ func TestKeepalive(t *testing.T) {
 		t.Fatal("a pong of nothing")
 	}
 	_ = first
+	ka.lastPong = time.Now().Add(-time.Hour)
+	callstate.NotePeerHeard() // the call's media heard since: not out
+	if ka.expired(time.Now()) {
+		t.Fatal("expired with the media heard")
+	}
 	if lossPercent(0.5, time.Time{}) != 0 || lossPercent(0.5, time.Now()) != 50 {
 		t.Fatal("loss")
 	}
@@ -318,6 +323,11 @@ func TestTermSizeEdges(t *testing.T) {
 	b.Close()
 	sizes <- TermSize{Cols: 10, Rows: 5}
 	cancel()
+	stop()
+	ended, endNow := context.WithCancel(context.Background())
+	endNow() // the call over before the sender looks: it ends by the context alone
+	stop = startTermSizeSender(ended, a, make(chan TermSize), nil, nil)
+	time.Sleep(50 * time.Millisecond)
 	stop()
 	sizes2 := make(chan TermSize)
 	close(sizes2)

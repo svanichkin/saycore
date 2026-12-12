@@ -3,6 +3,7 @@ package udp
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"sync/atomic"
@@ -17,6 +18,20 @@ type audioTrace struct {
 	dropped atomic.Uint64
 }
 
+// traceFile is a trace's WAV file.
+type traceFile interface {
+	io.Writer
+	io.WriterAt
+	io.Closer
+	Name() string
+}
+
+// createTrace makes a trace's file in dir (a test's own: one that fails).
+var createTrace = func(dir string) (traceFile, error) { return os.CreateTemp(dir, "say-audio-*.wav") }
+
+// traceMax is the most a WAV file holds, its RIFF size 32 bits (a test's own).
+var traceMax = uint64(^uint32(0))
+
 func newAudioTrace(dir string) (*audioTrace, error) {
 	if dir == "" {
 		return nil, nil
@@ -24,7 +39,7 @@ func newAudioTrace(dir string) (*audioTrace, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(dir, "say-audio-*.wav")
+	f, err := createTrace(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +59,7 @@ func newAudioTrace(dir string) (*audioTrace, error) {
 				continue
 			}
 			// Keep a valid RIFF size even if the diagnostic is left on for days.
-			if uint64(size)+uint64(len(data))+36 > uint64(^uint32(0)) {
+			if uint64(size)+uint64(len(data))+36 > traceMax {
 				failure = fmt.Errorf("WAV size limit reached")
 				continue
 			}
