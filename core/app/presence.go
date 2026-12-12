@@ -239,8 +239,11 @@ func (a *App) DeviceOffline(host string) bool {
 	return a.asked[host] && !a.online[host] && !a.phones[host] && (a.relayDial == nil || a.phonesTried[host])
 }
 
-// ToWake reports which of the devices are phones asleep: woken by the
-// relay before they are called (and dialled while they wake). The ones the
+// ToWake reports which of the devices are phones: woken by the relay before
+// they are called (and dialled while they wake), seen online or not (iOS
+// stops a phone's Say soon after it leaves the screen, and it is still seen
+// a while: its call never rang; one awake takes the wake's call and the
+// call itself as one). The ones the
 // relay was not asked about yet (Say just started, the mesh not yet routed
 // to the relay) are asked now, at once; with no answer, they are woken all
 // the same: a phone not woken never answers, and a computer's Say is only
@@ -253,9 +256,9 @@ func (a *App) ToWake(ctx context.Context, ds []contacts.Device) []bool {
 	for i, d := range ds {
 		h := d.Host
 		switch {
-		case a.online[h]:
-		case a.phones[h]:
+		case a.phones[h]: // seen there or not: a phone in the background is still seen a while, asleep
 			wake[i] = true
+		case a.online[h]:
 		case a.phonesKnown[h] || dial == nil:
 			wake[i] = a.phones[h]
 		default:
