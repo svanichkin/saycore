@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || linux || freebsd || netbsd
 
 package contacts
 
@@ -9,7 +9,7 @@ import (
 )
 
 func attrName() string {
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS != "darwin" {
 		return "user." + meAttr
 	}
 	return meAttr
@@ -27,7 +27,7 @@ func getMe(path string) (string, bool) {
 
 func setMe(path, uid string) error {
 	if err := unix.Setxattr(path, attrName(), []byte(uid), 0); err != nil {
-		if err == unix.ENOTSUP {
+		if err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
 			return errNoAttr
 		}
 		return err
