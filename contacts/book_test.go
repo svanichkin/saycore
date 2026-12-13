@@ -341,6 +341,52 @@ func TestMeMark(t *testing.T) {
 	}
 }
 
+// Ghost mode's mark: each card's of the file apart, read back, kept when
+// Say rewrites the file, gone with the address or turned off.
+func TestGhostMark(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "alice.vcf", aliceCard)
+	b, _ := Load(dir)
+	a := b.ByUID("AAAA-1").Clone()
+	a.Devices = []Device{{Host: "200::1", Port: DefaultPort}, {Host: "200::2", Port: DefaultPort}}
+	if err := b.Save(a); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = Load(dir)
+	if err := b.SetGhost("200::9", true); err != errNoAttr {
+		t.Fatal("kept for no card", err)
+	}
+	for _, host := range []string{"200::1", "200::2", "200::2"} {
+		if err := b.SetGhost(host, true); err == errNoAttr {
+			t.Skip("no extended attributes here")
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	a = b.ByUID("AAAA-1").Clone()
+	a.Given = "Alisa"
+	if err := b.Save(a); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = Load(dir); !b.ghost["200::1"] || !b.ghost["200::2"] {
+		t.Fatalf("read back as %v", b.ghost)
+	}
+	if err := b.SetGhost("200::2", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = Load(dir); !b.ghost["200::1"] || b.ghost["200::2"] {
+		t.Fatalf("one turned off: %v", b.ghost)
+	}
+	a = b.ByUID("AAAA-1").Clone()
+	a.Devices = a.Devices[1:]
+	if err := b.Save(a); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ = Load(dir); len(b.ghost) != 0 {
+		t.Fatalf("an address gone from the card: %v", b.ghost)
+	}
+}
+
 // A card just written is in the book at once (the system's book is read
 // again only later): found by its UID, in place of the one it was.
 func TestPutFilesWrittenCard(t *testing.T) {

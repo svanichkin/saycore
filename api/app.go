@@ -15,6 +15,7 @@ import (
 	"github.com/svanichkin/saycore/core"
 	coreapp "github.com/svanichkin/saycore/core/app"
 	"github.com/svanichkin/saycore/network"
+	"github.com/svanichkin/saycore/network/relay"
 	"github.com/svanichkin/saycore/network/tcp"
 )
 
@@ -81,7 +82,9 @@ func appOnline() {
 	if self := t.LocalAddr(); self != "" {
 		a.SetSelf(self)
 	}
-	a.SetRelayDial(t.DialTCP)
+	if relay.There() {
+		a.SetRelayDial(t.DialTCP)
+	}
 	tcp.SetCards(a.Store().MyCard, a.TakeCard)
 	go watchNetwork(ctx, a, t)
 	go func() {
@@ -141,6 +144,7 @@ func openApp(kind string, changed func()) (a *coreapp.App, made bool, err error)
 	}
 	a = coreapp.New(s.Menu, contactsDir, "", kind, s.Port, changed)
 	theApp = a
+	tcp.SetGhostMemory(a.Ghost, a.SetGhost)             // ghost mode remembered for whoever calls
 	prefsChanged.Do(func() { core.OnPrefs(a.Changed) }) // a switch turned: every screen shows it
 	return a, true, nil
 }

@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/svanichkin/saycore/core"
-	"github.com/svanichkin/saycore/ghost"
 	"github.com/svanichkin/saycore/network"
 	"github.com/svanichkin/saycore/network/relay"
 	"github.com/svanichkin/saycore/network/tcp"
@@ -46,6 +45,9 @@ type Settings struct {
 	// official build's, from the app: "" none): with it the relay's
 	// token is signed anew.
 	PushPart, PushKey string
+	// PushRelay is the address of the relay that wakes phones, sealed with
+	// PushKey too ("": no relay: none is asked, no phone is woken).
+	PushRelay string
 
 	// Ghost: every call in ghost mode, with no direct link and no peering
 	// in the local network (the peer never learns our IP address).
@@ -118,6 +120,9 @@ func Configure(s *Settings) error {
 	if err := relay.SetPart(s.PushPart, s.PushKey); err != nil {
 		return err
 	}
+	if err := relay.SetAddress(s.PushRelay, s.PushKey); err != nil {
+		return err
+	}
 	udp.Configure(true, true)
 	udp.SetMicrophone(s.Microphone)
 	udp.SetSystemVoice(s.SystemVoice)
@@ -127,7 +132,6 @@ func Configure(s *Settings) error {
 	udp.SetVideoHoldDebug(s.HoldDebug)
 	tcp.SetLocalInfo(s.Version, s.AudioCodec) // the handshake: our version, the codec we send
 	tcp.SetGhostAlways(s.Ghost)
-	tcp.SetGhostMemory(ghost.For, ghost.SetFor) // ghost mode remembered by address
 	// The switches, the settings' own off over them; ghost mode hides our
 	// IP address. They take effect during calls; at rest both are off.
 	core.LoadPrefs(core.PrefsPath(s.Menu), s.NoLAN || s.Ghost, s.NoDirect || s.Ghost)

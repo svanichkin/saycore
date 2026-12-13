@@ -412,6 +412,30 @@ func (s *Store) SetVoiceCall(host string, on bool) {
 	}
 }
 
+// SetGhost keeps on the card with a device at host that calls with it are
+// in ghost mode (its file's mark "ghost"); false: not kept (no such card,
+// the system's book, a file that takes no mark).
+func (s *Store) SetGhost(host string, on bool) (kept bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if on && s.book.ghost[host] {
+		return true
+	}
+	err := s.book.SetGhost(host, on)
+	if err != nil && err != errNoAttr {
+		log.Printf("[contacts] ghost mode's mark: %v", err)
+	}
+	return err == nil
+}
+
+// Ghost reports whether the card with a device at host has calls with it in
+// ghost mode.
+func (s *Store) Ghost(host string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.book.ghost[host]
+}
+
 // SetPhones keeps which addresses are phones the relay wakes (true), and
 // forgets the ones that are not.
 func (s *Store) SetPhones(ph map[string]bool) {

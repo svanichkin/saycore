@@ -121,7 +121,7 @@ func TestCalls(t *testing.T) {
 	if len(d.ds) != 1 || d.ds[0].Host != "201::1" || !d.ghost || d.voice || cancelled == nil {
 		t.Fatalf("dialled %+v", d)
 	}
-	if !a.Calling() || !ghost.For("201::1") || !a.PersonGhost("BOB") || a.PersonGhost("ANN") || a.PersonGhost("NONE") {
+	if !a.Calling() || !a.Ghost("201::1") || !a.PersonGhost("BOB") || a.PersonGhost("ANN") || a.PersonGhost("NONE") {
 		t.Fatal("the call on, in ghost mode for Bob")
 	}
 	a.CallPerson("ANN", Voice) // a call on: not another
@@ -243,6 +243,22 @@ func TestToWakeAsks(t *testing.T) {
 		if got := a.ToWake(context.Background(), devs); !slices.Equal(got, c.want) {
 			t.Errorf("%s: woken %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// A build with no relay asks none and takes no device for a phone it wakes,
+// not even one known from a build that had one.
+func TestNoRelay(t *testing.T) {
+	t.Setenv("SAY_RELAY", "")
+	dir, conf := t.TempDir(), filepath.Join(t.TempDir(), "c.json")
+	writeCard(t, filepath.Join(dir, "bob.vcf"), "BEGIN:VCARD\nVERSION:3.0\nUID:BOB\nFN:Bob\nitem1.URL:say:[201::1]\nEND:VCARD\n")
+	New(conf, dir, "200::1", "Mac", 7777, nil).store.SetPhones(map[string]bool{"201::1": true})
+	a := New(conf, dir, "200::1", "Mac", 7777, nil)
+	a.SetPeers(1)
+	a.CheckDiag()
+	a.AskPresence(func(string, int) bool { return false })
+	if r, _ := a.Diag(); r != 0 || a.DeviceOnline("201::1") || !a.DeviceOffline("201::1") {
+		t.Fatal("a relay from nothing")
 	}
 }
 

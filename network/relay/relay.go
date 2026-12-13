@@ -10,27 +10,82 @@
 package relay
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"math/bits"
 	"net"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 )
 
-// The relay's address: the one it made itself on Flux (its /status says
-// it). SAY_RELAY ([host]:port, or host) points Say at another.
-const (
-	defaultHost = "201:c174:8fbb:2609:ca98:6b43:f9c2:f3df"
-	defaultPort = 7700
+// The relay's address ([host]:port, or host) is an official build's, sealed
+// into it beside Say's part of the push keys and given here (SetAddress,
+// through api.Settings): a build of anyone else's has no relay, asks none
+// and shows none. SAY_RELAY points any build at one.
+const defaultPort = 7700
+
+var (
+	addressMu sync.Mutex
+	address   string
 )
+
+// SetAddress opens the relay's address, sealed with key ("": none in this
+// build).
+func SetAddress(sealed, key string) error {
+	a := ""
+	if sealed != "" {
+		b := open(sealed, key)
+		if len(b) == 0 {
+			return errors.New("relay: its sealed address does not open")
+		}
+		a = string(b)
+	}
+	addressMu.Lock()
+	address = a
+	addressMu.Unlock()
+	return nil
+}
+
+// There reports whether this build has a relay to ask.
+func There() bool {
+	host, _ := where()
+	return built && host != ""
+}
+
+// open is what cmd/sealpart sealed (AES-GCM, its nonce before it), nil when
+// it does not open with key.
+func open(sealed, key string) []byte {
+	ct, err1 := base64.StdEncoding.DecodeString(sealed)
+	k, err2 := base64.StdEncoding.DecodeString(key)
+	if err1 != nil || err2 != nil {
+		return nil
+	}
+	b, err := aes.NewCipher(k)
+	if err != nil {
+		return nil
+	}
+	g, err := cipher.NewGCM(b)
+	if err != nil || len(ct) < g.NonceSize() {
+		return nil
+	}
+	plain, err := g.Open(nil, ct[:g.NonceSize()], ct[g.NonceSize():], nil)
+	if err != nil {
+		return nil
+	}
+	return plain
+}
 
 // DialFunc dials host:port over Yggdrasil.
 type DialFunc func(host string, port int) (net.Conn, error)
 
-// ErrUnavailable: this build cannot talk to the relay (no -tags nobignum).
+// ErrUnavailable: this build cannot talk to the relay (no -tags nobignum, or
+// no address of one).
 var ErrUnavailable = errors.New("relay: not in this build")
 
 // Refused is the relay's own no (asked too often, say): it was reached and
@@ -39,11 +94,13 @@ type Refused string
 
 func (r Refused) Error() string { return "relay: " + string(r) }
 
-// where is the relay's host and port.
+// where is the relay's host and port ("": none).
 func where() (string, int) {
 	v := os.Getenv("SAY_RELAY")
 	if v == "" {
-		return defaultHost, defaultPort
+		addressMu.Lock()
+		v = address
+		addressMu.Unlock()
 	}
 	if h, p, err := net.SplitHostPort(v); err == nil {
 		if n, err := strconv.Atoi(p); err == nil {

@@ -115,6 +115,10 @@ for req := range srv.Requests() {
 - Go 1.27 and a C compiler (cgo: the sound, the camera).
 - The build tag `nobignum` (the push relay's cryptography); without it the
   relay is a stub.
+- The push relay's address comes from the app (`api.Settings.PushRelay`,
+  sealed with `PushKey`, as Say's part of the push keys), or from
+  `SAY_RELAY`; with neither there is no relay: none is asked, no phone is
+  woken, and `api.HasRelay()` says so to the screens.
 - macOS, Windows, Linux, the BSDs, Plan 9, iOS,
   Android.
 

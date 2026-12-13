@@ -74,7 +74,9 @@ func New(configPath, contactsDir, self, kind string, port int, changed func()) *
 		a.changed()
 		a.askPresenceSoon() // the contacts came or changed: who of them is there
 	})
-	a.phones = a.store.Phones() // as the relay told before; asked again
+	if relay.There() {
+		a.phones = a.store.Phones() // as the relay told before; asked again
+	}
 	if self != "" {
 		a.store.SetSelf(self)
 	}

@@ -87,11 +87,11 @@ func (a *App) NotePush(err error) {
 }
 
 // CheckDiag asks the relay again, aside; until it answers, what it said
-// last stands.
+// last stands. In a build with no relay nothing is asked.
 func (a *App) CheckDiag() {
 	self := a.store.Snapshot().Self
 	a.mu.Lock()
-	if a.cutOff() {
+	if a.cutOff() || !relay.There() {
 		a.mu.Unlock()
 		return
 	}

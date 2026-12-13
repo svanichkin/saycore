@@ -14,7 +14,7 @@ import (
 )
 
 // Way is how a call is made: with video or not (ghost mode apart, kept for
-// each address: ghost.For). A voice call starts with both cameras off
+// each address: App.Ghost). A voice call starts with both cameras off
 // (network/tcp: video=0). In ghost mode our voice is masked (package
 // ghost), our eyes covered, no direct link is asked (the peer learns only
 // our Yggdrasil address) and nothing of us is sent: no name, no version, no
@@ -55,7 +55,7 @@ func (a *App) CallAddress(s string, w Way, inGhost bool) error {
 	if err != nil {
 		return err
 	}
-	ghost.SetFor(host, inGhost)
+	a.SetGhost(host, inGhost)
 	a.Call(contacts.Device{Host: host, Port: port}, w)
 	return nil
 }
@@ -83,6 +83,17 @@ func (a *App) LastWay(host string) Way {
 	return Video
 }
 
+// Ghost reports whether calls with host are in ghost mode: kept on its card,
+// or, where a card cannot keep it (an address of no card, the system's
+// book, a file that takes no mark), beside the settings.
+func (a *App) Ghost(host string) bool { return a.store.Ghost(host) || ghost.For(host) }
+
+// SetGhost keeps whether calls with host are in ghost mode.
+func (a *App) SetGhost(host string, on bool) {
+	kept := a.store.SetGhost(host, on)
+	ghost.SetFor(host, on && !kept)
+}
+
 // PersonGhost reports whether ghost mode is on for the person (their card's
 // switch turns it for all their devices): on for any of them.
 func (a *App) PersonGhost(uid string) bool {
@@ -91,7 +102,7 @@ func (a *App) PersonGhost(uid string) bool {
 		return false
 	}
 	for _, d := range p.Devices {
-		if ghost.For(d.Host) {
+		if a.Ghost(d.Host) {
 			return true
 		}
 	}
@@ -106,7 +117,7 @@ func (a *App) Call(d contacts.Device, w Way) {
 	dial := a.dial
 	a.mu.Unlock()
 	if dial != nil { // nil: the node not up yet
-		inGhost := ghost.For(d.Host)
+		inGhost := a.Ghost(d.Host)
 		a.Place(d, func(ctx context.Context, d contacts.Device) error {
 			defer dialWay(w, inGhost)()
 			return dial(ctx, []contacts.Device{d})

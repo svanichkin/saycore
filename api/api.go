@@ -116,12 +116,17 @@ func WaitReady(seconds int) error {
 	return t.WaitReady(context.Background(), time.Duration(seconds)*time.Second)
 }
 
+// HasRelay reports whether this build has a relay that wakes phones (an
+// official one has its address: Settings.PushRelay): without it none is
+// asked, and an app shows none.
+func HasRelay() bool { return relay.There() }
+
 // RegisterPush gives the relay the token Apple or Google gave the app
 // (platform "apns" or "fcm"; sandbox: APNs' development server, a debug
 // build's): a call to this phone's address then wakes it. Call it at each
 // start, and when the token changes.
 //
-// It returns at once (an error: no node yet); the relay is asked in the
+// It returns at once (an error: no node yet, or no relay in this build); the relay is asked in the
 // background, relayGap apart, until it takes the token, so a relay down at
 // the start registers the phone as it comes up. Settings → Diagnostics
 // tells how it goes. It ends with the node (Stop) or another registration
@@ -129,6 +134,9 @@ func WaitReady(seconds int) error {
 func RegisterPush(platform, token string, sandbox bool) error {
 	if _, err := transport(); err != nil {
 		return err
+	}
+	if !relay.There() {
+		return relay.ErrUnavailable
 	}
 	gen, gap := pushGen.Add(1), relayGap
 	go func() {

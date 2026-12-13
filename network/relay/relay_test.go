@@ -24,8 +24,8 @@ func TestMakeWork(t *testing.T) {
 
 func TestWhere(t *testing.T) {
 	t.Setenv("SAY_RELAY", "")
-	if h, p := where(); h != defaultHost || p != defaultPort {
-		t.Fatal(h, p)
+	if h, _ := where(); h != "" || There() { // a build without the sealed address: no relay
+		t.Fatal(h)
 	}
 	t.Setenv("SAY_RELAY", "[200:1::1]:9")
 	if h, p := where(); h != "200:1::1" || p != 9 {

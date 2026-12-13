@@ -14,6 +14,8 @@ import (
 	"github.com/svanichkin/keyvault/cosign"
 )
 
+const built = true // the talking is in this build
+
 // message is the relay's (relay's server.go).
 type message struct {
 	Op       string   `json:"op"`
@@ -32,10 +34,13 @@ type message struct {
 // for which and wake)
 // and waits for the answer, signing on the way what the relay asks Say to.
 func ask(ctx context.Context, dial DialFunc, self string, m message) (message, error) {
+	host, port := where()
+	if host == "" {
+		return message{}, ErrUnavailable
+	}
 	if m.Op == "which" || m.Op == "wake" {
 		m.Minute, m.Nonce = makeWork(self, m.Op, time.Now())
 	}
-	host, port := where()
 	c, err := dial(host, port)
 	if err != nil {
 		return message{}, fmt.Errorf("relay: %w", err)

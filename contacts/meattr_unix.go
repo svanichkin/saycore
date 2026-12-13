@@ -8,25 +8,31 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func attrName() string {
+func attrName(name string) string {
 	if runtime.GOOS != "darwin" {
-		return "user." + meAttr
+		return "user." + name
 	}
-	return meAttr
+	return name
 }
 
-// getMe reads a file's mark: the UID of our card in it.
-func getMe(path string) (string, bool) {
-	buf := make([]byte, 256)
-	n, err := unix.Getxattr(path, attrName(), buf)
+// getAttr reads a file's attribute (false: it has none).
+func getAttr(path, name string) (string, bool) {
+	n, err := unix.Getxattr(path, attrName(name), nil) // its size
 	if err != nil || n < 0 {
+		return "", false
+	}
+	if n == 0 {
+		return "", true
+	}
+	buf := make([]byte, n)
+	if n, err = unix.Getxattr(path, attrName(name), buf); err != nil || n < 0 {
 		return "", false
 	}
 	return string(buf[:n]), true
 }
 
-func setMe(path, uid string) error {
-	if err := unix.Setxattr(path, attrName(), []byte(uid), 0); err != nil {
+func setAttr(path, name, value string) error {
+	if err := unix.Setxattr(path, attrName(name), []byte(value), 0); err != nil {
 		if err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
 			return errNoAttr
 		}
@@ -35,9 +41,9 @@ func setMe(path, uid string) error {
 	return nil
 }
 
-func clearMe(path string) error {
-	if err := unix.Removexattr(path, attrName()); err != nil {
-		if _, ok := getMe(path); ok {
+func clearAttr(path, name string) error {
+	if err := unix.Removexattr(path, attrName(name)); err != nil {
+		if _, ok := getAttr(path, name); ok {
 			return err
 		}
 	}

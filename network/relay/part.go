@@ -3,9 +3,6 @@
 package relay
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -45,26 +42,7 @@ func part() *keyvault.Party {
 }
 
 func unseal(s, k string) *keyvault.Party {
-	if s == "" || k == "" {
-		return nil
-	}
-	ct, err1 := base64.StdEncoding.DecodeString(s)
-	key, err2 := base64.StdEncoding.DecodeString(k)
-	if err1 != nil || err2 != nil {
-		return nil
-	}
-	b, err := aes.NewCipher(key)
-	if err != nil {
-		return nil
-	}
-	g, err := cipher.NewGCM(b)
-	if err != nil || len(ct) < g.NonceSize() {
-		return nil
-	}
-	plain, err := g.Open(nil, ct[:g.NonceSize()], ct[g.NonceSize():], nil)
-	if err != nil {
-		return nil
-	}
+	plain := open(s, k)
 	var p keyvault.Party
 	if json.Unmarshal(plain, &p) != nil || p.Role != "say" {
 		return nil

@@ -4,6 +4,8 @@ package relay
 
 import "context"
 
+const built = false // the talking is not in this build
+
 // Which: not in this build.
 func Which(ctx context.Context, dial DialFunc, self string, addrs []string) ([]string, error) {
 	return nil, ErrUnavailable

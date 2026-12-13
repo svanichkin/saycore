@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,6 +137,8 @@ type Book struct {
 	Me     string    // our card's UID: its file marked "me" (a folder)
 	Timing string    // how long the system's book took to read, by stage (the log)
 
+	ghost map[string]bool // the addresses called in ghost mode: their files' mark "ghost" (a folder)
+
 	os  bool   // the system's address book
 	sys osBook // how it is reached (os)
 }
@@ -161,8 +164,15 @@ func Load(dir string) (*Book, error) {
 			continue
 		}
 		cards := parseCards(data)
+		marked, _ := getAttr(path, ghostAttr)
 		for _, c := range cards {
-			b.add(personOf(c, path))
+			p := personOf(c, path)
+			b.add(p)
+			for _, host := range strings.Fields(marked) {
+				if p.Has(host) { // not one gone from the file
+					b.noteGhost(host, true)
+				}
+			}
 		}
 		// Our card: the one its file's mark names (the file's first if the
 		// mark names none); the first file marked.
@@ -177,6 +187,50 @@ func Load(dir string) (*Book, error) {
 	}
 	b.sort()
 	return b, nil
+}
+
+func (b *Book) noteGhost(host string, on bool) {
+	if !on {
+		delete(b.ghost, host)
+		return
+	}
+	if b.ghost == nil {
+		b.ghost = map[string]bool{}
+	}
+	b.ghost[host] = true
+}
+
+// SetGhost marks the file of every card with a device at host: calls with
+// it in ghost mode (on) or not. An error: no such card in a file, or the
+// file takes no mark.
+func (b *Book) SetGhost(host string, on bool) error {
+	files := map[string]bool{}
+	for _, p := range b.All {
+		if !b.os && p.file != "" && p.Has(host) {
+			files[p.file] = true
+		}
+	}
+	if len(files) == 0 {
+		return errNoAttr
+	}
+	for path := range files {
+		was, _ := getAttr(path, ghostAttr)
+		hosts := slices.DeleteFunc(strings.Fields(was), func(h string) bool { return h == host })
+		if on {
+			hosts = append(hosts, host)
+		}
+		var err error
+		if len(hosts) > 0 {
+			err = setAttr(path, ghostAttr, strings.Join(hosts, "\n"))
+		} else {
+			err = clearAttr(path, ghostAttr)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	b.noteGhost(host, on)
+	return nil
 }
 
 // SetMe marks p's file "me" (p's UID), and no other file in the folder.
@@ -518,9 +572,7 @@ func writeFile(path, uid, fn string, repl *card) error {
 	if err := os.WriteFile(tmp, []byte(out.String()), 0o644); err != nil {
 		return err
 	}
-	if uid, ok := getMe(path); ok {
-		_ = setMe(tmp, uid) // the file stays marked "me"
-	}
+	keepAttrs(path, tmp) // the file stays marked
 	return os.Rename(tmp, path)
 }
 
