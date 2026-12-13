@@ -76,13 +76,14 @@ func Start() error {
 	return nil
 }
 
-// Address is the phone's Yggdrasil address ("" before Start): the one on
-// its card, the one a call wakes.
+// Address is the phone's Yggdrasil address ("" before Configure): the one on
+// its card, the one a call wakes. It is the key's: known before the node is
+// up, and before it has found a peer.
 func Address() string {
 	mu.Lock()
 	defer mu.Unlock()
 	if tr == nil {
-		return demoSelf
+		return keySelf
 	}
 	return tr.LocalAddr()
 }

@@ -168,7 +168,7 @@ func Demo(self string, online func(host string) bool) error {
 	}
 	a.SetSelf(self)
 	mu.Lock()
-	demoSelf = self
+	keySelf = self
 	mu.Unlock()
 	a.SetPeers(1)
 	a.SetDial(func(context.Context, []contacts.Device) error { return nil })

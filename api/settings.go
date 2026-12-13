@@ -4,11 +4,13 @@ import (
 	"errors"
 	"github.com/svanichkin/saycore/conf"
 	"github.com/svanichkin/saycore/contacts"
+	"log"
 	"path/filepath"
 	"sync"
 
 	"github.com/svanichkin/saycore/core"
 	"github.com/svanichkin/saycore/ghost"
+	"github.com/svanichkin/saycore/network"
 	"github.com/svanichkin/saycore/network/relay"
 	"github.com/svanichkin/saycore/network/tcp"
 	"github.com/svanichkin/saycore/network/udp"
@@ -129,6 +131,16 @@ func Configure(s *Settings) error {
 	// The switches, the settings' own off over them; ghost mode hides our
 	// IP address. They take effect during calls; at rest both are off.
 	core.LoadPrefs(core.PrefsPath(s.Menu), s.NoLAN || s.Ghost, s.NoDirect || s.Ghost)
+	self := ""
+	if s.Key != "" {
+		var err error
+		if self, err = network.KeyAddress(s.Key); err != nil { // Start says why
+			log.Printf("[api] the key's address: %v", err)
+		}
+	}
+	mu.Lock()
+	keySelf = self
+	mu.Unlock()
 	c := *s
 	settingsMu.Lock()
 	settings = &c

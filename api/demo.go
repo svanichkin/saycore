@@ -22,8 +22,9 @@ func DemoCall(on bool) {
 	chat.SetActions(nil, nil)
 }
 
-// demoSelf is Address with no node up (Demo's); under mu.
-var demoSelf string
+// keySelf is Address with no node up: the key's (Configure), or Demo's;
+// under mu.
+var keySelf string
 
 // DemoPeer makes the call one with host.
 func DemoPeer(host string) { notePeer(host) }

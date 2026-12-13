@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"log"
 	"net"
@@ -54,6 +55,28 @@ var setLAN = ygg.SetLAN
 // (the last undo closes it); other nodes are refused.
 func AllowDirect(host string) (undo func()) {
 	return ygg.AllowDirect(host)
+}
+
+// KeyAddress is the address the node with the settings at cfgPath has: its
+// key's, known with no node started. A key not there yet is made and kept,
+// as the node does.
+func KeyAddress(cfgPath string) (string, error) {
+	app, err := ygg.LoadOrInitAppConfig(cfgPath)
+	if err != nil {
+		return "", err
+	}
+	had := app.Seed
+	cfg, err := ygg.PrepareYggConfig(app)
+	if err != nil {
+		return "", err
+	}
+	if app.Seed != had {
+		if err := ygg.SaveJSON(cfgPath, app); err != nil {
+			return "", err
+		}
+	}
+	a := address.AddrForKey(ed25519.PrivateKey(cfg.PrivateKey).Public().(ed25519.PublicKey))
+	return net.IP(a[:]).String(), nil
 }
 
 // newNode starts the node with the settings at cfgPath (ygg.New: its peers

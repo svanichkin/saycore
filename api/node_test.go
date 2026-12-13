@@ -23,8 +23,9 @@ func TestStart(t *testing.T) {
 		t.Fatal("started unconfigured")
 	}
 	configure(t)
-	if Address() != "" || Network().Found() {
-		t.Fatal("an address, a network with no node")
+	key := Address()
+	if key == "" || Network().Found() {
+		t.Fatalf("with no node: address %q (want the key's), network %+v", key, Network())
 	}
 	if WaitReady(1) == nil || RegisterPush("apns", "x", false) == nil || UnregisterPush() == nil {
 		t.Fatal("a node's work with no node")
@@ -56,8 +57,8 @@ func TestStart(t *testing.T) {
 	go func() { told <- Address() }()
 	select {
 	case a := <-told:
-		if a != "" {
-			t.Errorf("address %q before the node is up", a)
+		if a != key {
+			t.Errorf("address %q before the node is up, the key's %q", a, key)
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("the address waits for the node to start")
@@ -91,7 +92,7 @@ func TestStart(t *testing.T) {
 		t.Fatal("this device not on our card")
 	}
 	Stop()
-	if !l.closed || Address() != "" {
+	if !l.closed || Address() != key {
 		t.Fatal("the node not down")
 	}
 }
@@ -269,7 +270,7 @@ func TestDemo(t *testing.T) {
 	}
 	DemoCall(false)
 	mu.Lock()
-	demoSelf = ""
+	keySelf = ""
 	mu.Unlock()
 }
 

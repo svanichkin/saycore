@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -112,6 +113,40 @@ func localPair(t *testing.T) (server, client *yggTransport) {
 	server, client = s.(*yggTransport), c.(*yggTransport)
 	t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
 	return server, client
+}
+
+// The key's address is known with no node: the one the node has, the same
+// each time; a key not there yet is made for both.
+func TestKeyAddress(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "key.json")
+	first, err := KeyAddress(path)
+	if err != nil || !strings.HasPrefix(first, "2") {
+		t.Fatalf("address %q, %v", first, err)
+	}
+	if again, err := KeyAddress(path); again != first || err != nil {
+		t.Fatalf("another address: %q, %q, %v", first, again, err)
+	}
+	app, err := ygg.LoadOrInitAppConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := ygg.PrepareYggConfig(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := ygg.StartAndConnect(cfg, nil, nil)
+	if n == nil {
+		t.Skipf("no node here: %v", err)
+	}
+	defer n.Close()
+	if a := n.Core.Address().String(); a != first {
+		t.Fatalf("the node's address %q, its key's %q", a, first)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	os.WriteFile(bad, []byte("{"), 0o600)
+	if _, err := KeyAddress(bad); err == nil {
+		t.Fatal("no error of a file that is no settings")
+	}
 }
 
 func TestSetupTransportFails(t *testing.T) {

@@ -394,6 +394,6 @@ func TestDemoCall(t *testing.T) {
 		t.Fatalf("the demo's call: %v", err)
 	}
 	mu.Lock()
-	demoSelf = ""
+	keySelf = ""
 	mu.Unlock()
 }
