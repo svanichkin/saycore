@@ -61,22 +61,11 @@ func AllowDirect(host string) (undo func()) {
 // key's, known with no node started. A key not there yet is made and kept,
 // as the node does.
 func KeyAddress(cfgPath string) (string, error) {
-	app, err := ygg.LoadOrInitAppConfig(cfgPath)
+	k, err := PrivateKey(cfgPath)
 	if err != nil {
 		return "", err
 	}
-	had := app.Seed
-	cfg, err := ygg.PrepareYggConfig(app)
-	if err != nil {
-		return "", err
-	}
-	if app.Seed != had {
-		if err := ygg.SaveJSON(cfgPath, app); err != nil {
-			return "", err
-		}
-	}
-	a := address.AddrForKey(ed25519.PrivateKey(cfg.PrivateKey).Public().(ed25519.PublicKey))
-	return net.IP(a[:]).String(), nil
+	return AddressOf(k.Public().(ed25519.PublicKey)), nil
 }
 
 // newNode starts the node with the settings at cfgPath (ygg.New: its peers
@@ -112,6 +101,7 @@ func newYggTransport(verbose bool, cfgPath string) (Transport, error) {
 
 	t.node = node
 	t.addr = node.Core.Address().String()
+	loadKeys(cfgPath)
 	return t, nil
 }
 
@@ -159,6 +149,7 @@ func (t *yggTransport) ListenUDP(port int) (net.PacketConn, error) {
 		t.statsOnce.Do(func() {
 			go logNetstackDrops(ns.Stack, every(time.Second, t.statsStop), t.statsStop)
 			go watchPeers(t.node.Core.GetPeers, t.node.Core.RetryPeersNow, every(peersEvery, t.statsStop), t.statsStop)
+			go t.watchKeys(every(keysEvery, t.statsStop), t.statsStop)
 		})
 	}
 	return pc, err

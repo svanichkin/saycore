@@ -244,6 +244,14 @@ func (a *App) DeviceOnline(host string) bool {
 	return !a.cutOff() && (a.online[host] || a.phones[host] && a.relay >= 0)
 }
 
+// Answered reports whether the device at host answered the last time it
+// was asked (its Say running then: a phone's maybe still).
+func (a *App) Answered(host string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.online[host]
+}
+
 // DeviceOffline reports whether the device was asked and did not answer,
 // and is no phone to wake (the relay asked about it, if there is one): it
 // is not called; nor is any while we are off the network, or a phone asleep

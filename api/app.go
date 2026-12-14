@@ -180,6 +180,9 @@ func Demo(self string, online func(host string) bool) error {
 	return nil
 }
 
+// directFirst is how long a phone seen awake is called before it is woken.
+const directFirst = 2 * time.Second
+
 // useDial makes a's calls (one device, or a person's at once): a phone
 // asleep woken by the relay first, as Say's (core.Calls; taking calls,
 // ListenOn, made them).
@@ -193,12 +196,23 @@ func useDial(a *coreapp.App) {
 		defer noteDial(nil)
 		dialStatus(a, core.DialEvent{Step: core.DialCalling, Target: core.PeerAddr(ds[0].Host, ds[0].Port), Attempt: 1})
 		woken := a.ToWake(ctx, ds) // each phone asleep woken by the relay
-		for i, d := range ds {
-			if woken[i] {
-				go c.Wake(ctx, a.Store().Snapshot().Self, d.Host)
+		self := a.Store().Snapshot().Self
+		// Either the call itself or the wake: a phone whose Say answered
+		// lately is called first, and woken only if its call does not ring
+		// there by then (its Say put to sleep since).
+		wake := func(i int, rang <-chan struct{}) {
+			if a.Answered(ds[i].Host) {
+				select {
+				case <-rang:
+					return
+				case <-ctx.Done():
+					return
+				case <-time.After(directFirst):
+				}
 			}
+			c.Wake(ctx, self, ds[i].Host)
 		}
-		return c.DialAll(ctx, ds, woken, func(e core.DialEvent) { dialStatus(a, e) })
+		return c.DialAll(ctx, ds, woken, wake, func(e core.DialEvent) { dialStatus(a, e) })
 	})
 }
 

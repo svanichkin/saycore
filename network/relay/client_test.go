@@ -102,7 +102,7 @@ func TestAsk(t *testing.T) {
 	if addrs, err := Which(ctx, nil, "200::1", nil); addrs != nil || err != nil {
 		t.Fatal("asked about none")
 	}
-	if err := Wake(ctx, relayDoing(&got, answer(`{"op":"ok"}`)), "200::1", "201::1"); err != nil || got.Op != "wake" || got.To != "201::1" || len(got.Data) != 16 {
+	if err := Wake(ctx, relayDoing(&got, answer(`{"op":"ok"}`)), "200::1", "201::1", nil); err != nil || got.Op != "wake" || got.To != "201::1" || len(got.Data) != 16 {
 		t.Fatalf("wake: %v %+v", err, got)
 	}
 	if err := Register(ctx, relayDoing(&got, answer(`{"op":"ok"}`)), "apns", "tok", true); err != nil || got.Op != "register" || !got.Sandbox {

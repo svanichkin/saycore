@@ -315,12 +315,12 @@ func TestDialTries(t *testing.T) {
 
 func TestDialAllEdges(t *testing.T) {
 	var c Calls
-	if err := c.DialAll(context.Background(), nil, nil, func(DialEvent) {}); err == nil {
+	if err := c.DialAll(context.Background(), nil, nil, nil, func(DialEvent) {}); err == nil {
 		t.Fatal("no device called")
 	}
 	tries(t, try{})
 	connected := false
-	if err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1"}}, []bool{false}, func(e DialEvent) {
+	if err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1"}}, []bool{false}, nil, func(e DialEvent) {
 		connected = connected || e.Step == DialConnected
 	}); err != nil || !connected {
 		t.Fatalf("one device: %v", err)
@@ -329,7 +329,7 @@ func TestDialAllEdges(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	tries(t, try{hold: true, err: errors.New("x")})
 	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
-	if err := c.DialAll(ctx, []contacts.Device{{Host: "201::1"}, {Host: "201::2"}}, []bool{false, false}, func(DialEvent) {}); !errors.Is(err, context.Canceled) {
+	if err := c.DialAll(ctx, []contacts.Device{{Host: "201::1"}, {Host: "201::2"}}, []bool{false, false}, nil, func(DialEvent) {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("given up: %v", err)
 	}
 	// another came up all the same: hung up

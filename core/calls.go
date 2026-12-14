@@ -172,7 +172,7 @@ func (c *Calls) Wake(ctx context.Context, self, host string) {
 			conn, err := c.t.DialTCP(host, port)
 			reached = err == nil
 			return conn, err
-		}, self, host)
+		}, self, host, network.KeyOf(host)) // who calls sealed for it, its key known (seen online once)
 		if err == nil {
 			log.Printf("[relay] %s woken in %v", host, time.Since(start).Round(time.Millisecond))
 			return
@@ -250,17 +250,32 @@ func (c *Calls) Dial(ctx context.Context, d contacts.Device, woken bool, ev func
 }
 
 // DialAll calls a person's devices at once (woken[i]: device i a phone
-// waking up): each dialled as Dial dials one, the first to answer is the
+// waking up, wake(i, rang) wakes it: rang closed once its own dial rings
+// there, a woken phone's Say awake then and no push wanted; wake nil: none
+// is woken here): each dialled as Dial dials one, the first to answer is the
 // call and the others' dials are given up (their lines closed: it stops
 // ringing there). The screen hears one call: calling, ringing there (the
 // first to ring), answered. None answering: why, by what matters most
 // (declined, busy, unanswered, the versions, the last reason).
-func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool, ev func(DialEvent)) error {
+func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool, wake func(i int, rang <-chan struct{}), ev func(DialEvent)) error {
 	if len(ds) == 0 {
 		return errors.New("no device to call")
 	}
+	rings := make([]func(DialEvent) DialEvent, len(ds)) // each device's events: its own ringing noted
+	for i := range ds {
+		rang, once := make(chan struct{}), sync.Once{}
+		rings[i] = func(e DialEvent) DialEvent {
+			if e.Step == DialRingingThere {
+				once.Do(func() { close(rang) })
+			}
+			return e
+		}
+		if woken[i] && wake != nil {
+			go wake(i, rang)
+		}
+	}
 	if len(ds) == 1 {
-		return c.Dial(ctx, ds[0], woken[0], ev)
+		return c.Dial(ctx, ds[0], woken[0], func(e DialEvent) { ev(rings[0](e)) })
 	}
 	first := PeerAddr(ds[0].Host, ds[0].Port)
 	var calling, ringing sync.Once
@@ -278,7 +293,7 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool,
 		dctx, cancel := context.WithCancel(ctx)
 		cancels[i] = cancel
 		go func() {
-			res, err := c.connect(dctx, d, woken[i], one)
+			res, err := c.connect(dctx, d, woken[i], func(e DialEvent) { one(rings[i](e)) })
 			results <- dialOutcome{i, res, err}
 		}()
 	}

@@ -4,6 +4,7 @@ package relay
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -89,11 +90,20 @@ func Which(ctx context.Context, dial DialFunc, self string, addrs []string) ([]s
 }
 
 // Wake asks the relay to wake to (a phone) for our call. The push carries
-// a random call number only: the phone learns who calls from the call.
-func Wake(ctx context.Context, dial DialFunc, self, to string) error {
-	id := make([]byte, 8)
-	rand.Read(id)
-	_, err := ask(ctx, dial, self, message{Op: "wake", To: to, Data: hex.EncodeToString(id)})
+// who calls sealed for the phone alone (Seal, with its key: toKey); with no
+// key known, a random call number only: the phone learns who calls from the
+// call.
+func Wake(ctx context.Context, dial DialFunc, self, to string, toKey ed25519.PublicKey) error {
+	data := ""
+	if toKey != nil {
+		data, _ = Seal(toKey, self)
+	}
+	if data == "" {
+		id := make([]byte, 8)
+		rand.Read(id)
+		data = hex.EncodeToString(id)
+	}
+	_, err := ask(ctx, dial, self, message{Op: "wake", To: to, Data: data})
 	return err
 }
 

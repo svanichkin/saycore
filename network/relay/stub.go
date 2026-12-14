@@ -2,7 +2,10 @@
 
 package relay
 
-import "context"
+import (
+	"context"
+	"crypto/ed25519"
+)
 
 const built = false // the talking is not in this build
 
@@ -12,7 +15,7 @@ func Which(ctx context.Context, dial DialFunc, self string, addrs []string) ([]s
 }
 
 // Wake: not in this build.
-func Wake(ctx context.Context, dial DialFunc, self, to string) error {
+func Wake(ctx context.Context, dial DialFunc, self, to string, toKey ed25519.PublicKey) error {
 	return ErrUnavailable
 }
 

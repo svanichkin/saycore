@@ -68,7 +68,7 @@ func TestDialAllFirstAnswers(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		cancel() // the call talked a while, then hung up by us
 	}()
-	err := c.DialAll(ctx, []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}, {Host: "201::3", Port: 7777}}, []bool{false, false, false}, func(e DialEvent) {
+	err := c.DialAll(ctx, []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}, {Host: "201::3", Port: 7777}}, []bool{false, false, false}, nil, func(e DialEvent) {
 		mu.Lock()
 		defer mu.Unlock()
 		steps = append(steps, e.Step)
@@ -111,12 +111,35 @@ func TestDialAllNoneAnswers(t *testing.T) {
 		"201::2": {after: 30 * time.Millisecond, err: tcp.ErrDeclined},
 	})
 	var c Calls
-	err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, []bool{false, false}, func(e DialEvent) {
+	err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, []bool{false, false}, nil, func(e DialEvent) {
 		if e.Step == DialConnected || e.Step == DialFailed {
 			t.Errorf("heard %v", e.Step)
 		}
 	})
 	if !errors.Is(err, tcp.ErrDeclined) {
 		t.Fatalf("got %v, want declined", err)
+	}
+}
+
+// A woken device's own ring is told to its wake (rang): the phone's Say
+// rang there, no push wanted; another device's ring is not its.
+func TestDialAllRangToWake(t *testing.T) {
+	fakeLines(t, map[string]*fakeLine{
+		"201::1": {after: 10 * time.Millisecond, err: tcp.ErrDeclined},
+		"201::2": {after: 10 * time.Millisecond, err: tcp.ErrDeclined},
+	})
+	var c Calls
+	got := make(chan int, 2)
+	wake := func(i int, rang <-chan struct{}) {
+		select {
+		case <-rang:
+			got <- i
+		case <-time.After(time.Second):
+			got <- -1
+		}
+	}
+	c.DialAll(context.Background(), []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, []bool{false, true}, wake, func(DialEvent) {})
+	if i := <-got; i != 1 {
+		t.Fatalf("the woken phone's wake heard %d", i)
 	}
 }
