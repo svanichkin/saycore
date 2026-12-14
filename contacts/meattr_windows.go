@@ -7,11 +7,11 @@ import (
 	"os"
 )
 
-// An attribute is an alternate data stream of the file (NTFS): file.vcf:me.
+// An attribute is an alternate data stream of the file (NTFS): file.vcf:user.me.
 func stream(path, name string) string { return path + ":" + name }
 
-// getAttr reads a file's attribute (false: it has none).
-func getAttr(path, name string) (string, bool) {
+// readAttr reads a file's attribute by its full name (false: it has none).
+func readAttr(path, name string) (string, bool) {
 	b, err := os.ReadFile(stream(path, name))
 	if err != nil {
 		return "", false
@@ -19,14 +19,14 @@ func getAttr(path, name string) (string, bool) {
 	return string(b), true
 }
 
-func setAttr(path, name, value string) error {
+func writeAttr(path, name, value string) error {
 	if err := os.WriteFile(stream(path, name), []byte(value), 0o644); err != nil {
 		return errNoAttr
 	}
 	return nil
 }
 
-func clearAttr(path, name string) error {
+func removeAttr(path, name string) error {
 	if err := os.Remove(stream(path, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

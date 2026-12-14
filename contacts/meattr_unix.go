@@ -2,22 +2,11 @@
 
 package contacts
 
-import (
-	"runtime"
+import "golang.org/x/sys/unix"
 
-	"golang.org/x/sys/unix"
-)
-
-func attrName(name string) string {
-	if runtime.GOOS != "darwin" {
-		return "user." + name
-	}
-	return name
-}
-
-// getAttr reads a file's attribute (false: it has none).
-func getAttr(path, name string) (string, bool) {
-	n, err := unix.Getxattr(path, attrName(name), nil) // its size
+// readAttr reads a file's attribute by its full name (false: it has none).
+func readAttr(path, name string) (string, bool) {
+	n, err := unix.Getxattr(path, name, nil) // its size
 	if err != nil || n < 0 {
 		return "", false
 	}
@@ -25,14 +14,14 @@ func getAttr(path, name string) (string, bool) {
 		return "", true
 	}
 	buf := make([]byte, n)
-	if n, err = unix.Getxattr(path, attrName(name), buf); err != nil || n < 0 {
+	if n, err = unix.Getxattr(path, name, buf); err != nil || n < 0 {
 		return "", false
 	}
 	return string(buf[:n]), true
 }
 
-func setAttr(path, name, value string) error {
-	if err := unix.Setxattr(path, attrName(name), []byte(value), 0); err != nil {
+func writeAttr(path, name, value string) error {
+	if err := unix.Setxattr(path, name, []byte(value), 0); err != nil {
 		if err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
 			return errNoAttr
 		}
@@ -41,9 +30,9 @@ func setAttr(path, name, value string) error {
 	return nil
 }
 
-func clearAttr(path, name string) error {
-	if err := unix.Removexattr(path, attrName(name)); err != nil {
-		if _, ok := getAttr(path, name); ok {
+func removeAttr(path, name string) error {
+	if err := unix.Removexattr(path, name); err != nil {
+		if _, ok := readAttr(path, name); ok {
 			return err
 		}
 	}
