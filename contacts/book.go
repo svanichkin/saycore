@@ -37,11 +37,6 @@ func (d Device) Shown() string {
 	return "[" + d.Host + "]:" + strconv.Itoa(d.Port)
 }
 
-// uri is the device's address in a card, a link: say://[host]:port (the
-// port only when it is not the default). The brackets stand as a link's
-// host's: Contacts shows it as it is (say:[host] it showed escaped).
-func (d Device) uri() string { return "say://" + d.user() }
-
 // user is the address as the instant messaging name: [host], with the
 // port when it is not the default.
 func (d Device) user() string {
@@ -426,18 +421,16 @@ func deviceOf(p prop) (Device, bool) {
 	return Device{Host: host, Port: port}, true
 }
 
-// ParseAddr reads an address as typed or pasted (ParseDevice's), its label
-// left out.
+// ParseAddr reads an address as typed or pasted (ParseDevice's).
 func ParseAddr(s string) (host string, port int, err error) {
 	d, err := ParseDevice(s)
 	return d.Host, d.Port, err
 }
 
 // ParseDevice reads an address as typed or pasted: [host]:port, [host], a
-// bare IPv6 address, or all of the device in Braille (BrailleLink); a
-// link's too (say://…, as cards keep them say:…), and before any of them a
-// label and @ (label@[host]:port, Device.Link's). The port is DefaultPort
-// when it names none.
+// bare IPv6 address, or the address in Braille (BrailleLink); a link's too
+// (say://…, as cards keep them say:…). No label@: that is no address. The
+// port is DefaultPort when it names none.
 func ParseDevice(s string) (Device, error) {
 	s = strings.TrimSpace(s)
 	switch low := strings.ToLower(s); { // a link: say://… or, as cards keep them, say:…
@@ -451,9 +444,6 @@ func ParseDevice(s string) (Device, error) {
 	}
 	s = strings.TrimSuffix(s, "/")
 	d := Device{Port: DefaultPort}
-	if i := strings.LastIndex(s, "@"); i >= 0 { // label@address
-		d.Label, s = strings.TrimSpace(s[:i]), s[i+1:]
-	}
 	switch {
 	case strings.HasPrefix(s, "["):
 		if h, p, e := net.SplitHostPort(s); e == nil {
@@ -479,9 +469,6 @@ func ParseDevice(s string) (Device, error) {
 				return Device{}, fmt.Errorf("bad port %q", p)
 			}
 			b.Port = n
-		}
-		if b.Label == "" {
-			b.Label = d.Label
 		}
 		d = b
 	}
@@ -683,7 +670,7 @@ func writeDevices(c *card, p *Person) {
 		}
 		g := "item" + strconv.Itoa(n)
 		used[g] = true
-		c.props = append(c.props, prop{group: g, name: "URL", value: d.uri()})
+		c.props = append(c.props, prop{group: g, name: "URL", value: d.Link()})
 		if d.Label != "" {
 			c.props = append(c.props, prop{group: g, name: "X-ABLABEL", spelt: "X-ABLabel", value: escape(d.Label)})
 		}

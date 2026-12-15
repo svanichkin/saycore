@@ -1,6 +1,7 @@
 package contacts
 
 import (
+	"encoding/binary"
 	"net"
 	"strings"
 	"testing"
@@ -27,71 +28,63 @@ func TestBraille(t *testing.T) {
 	}
 }
 
-// A device's links, with its label and its port, read back as the device;
-// the Braille one also as the system gives it (xn--…, escaped).
+// A device's links, the port where not the default and never a label, read
+// back as its address; the Braille one also as the system gives it (xn--…).
 func TestLinks(t *testing.T) {
 	for _, d := range []Device{
-		{Label: "ноутбук", Host: "201:325b:31e1:3135:9918:303a:f9e5:ebb", Port: DefaultPort},
+		{Host: "201:325b:31e1:3135:9918:303a:f9e5:ebb", Port: DefaultPort},
 		{Label: "Mac mini", Host: "201:325b:31e1:3135:9918:303a:f9e5:ebb", Port: 7001},
-		{Label: "a@b:c", Host: "200::1", Port: DefaultPort},
 		{Host: "200::1", Port: 7001},
 	} {
-		for _, link := range []string{d.Link(), d.BrailleLink(), d.Named()} {
-			got, err := ParseDevice(link)
-			if err != nil || got.Label != d.Label || got.Host != d.Host || got.Port != d.Port {
-				t.Fatalf("%q: %+v %v, want %+v", link, got, err, d)
+		want := Device{Host: d.Host, Port: d.Port}
+		for _, link := range []string{d.Link(), d.BrailleLink()} {
+			if strings.Contains(link, "@") || strings.Contains(link, "Mac") {
+				t.Fatalf("a label in %q", link)
 			}
-		}
-		if strings.Contains(d.Link(), " ") || strings.Contains(d.BrailleLink(), " ") {
-			t.Fatalf("a space in a link: %q", d.Link())
+			if got, err := ParseDevice(link); err != nil || got != want {
+				t.Fatalf("%q: %+v %v, want %+v", link, got, err, want)
+			}
 		}
 	}
 	d := Device{Label: "ноутбук", Host: "201:325b:31e1:3135:9918:303a:f9e5:ebb", Port: 7001}
-	if d.Link() != "say://ноутбук@[201:325b:31e1:3135:9918:303a:f9e5:ebb]:7001" {
+	if d.Link() != "say://[201:325b:31e1:3135:9918:303a:f9e5:ebb]:7001" {
 		t.Fatalf("link %q", d.Link())
 	}
-	// The system's: the host in punycode, the user escaped.
-	ascii, err := idna.Punycode.ToASCII(Braille(d.Host))
+	want := Device{Host: d.Host, Port: d.Port}
+	link := d.BrailleLink()
+	host := strings.TrimPrefix(link, "say://")
+	if strings.ContainsAny(host, "@:") {
+		t.Fatalf("not all in Braille: %q", link)
+	}
+	for _, part := range strings.Split(host, ".") {
+		if n := utf8.RuneCountInString(part); n == 0 || n > 16 {
+			t.Fatalf("a part of %d: %q", n, link)
+		}
+	}
+	ascii, err := idna.Punycode.ToASCII(host)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sys := "say://%D0%BD%D0%BE%D1%83%D1%82%D0%B1%D1%83%D0%BA@" + ascii + ":7001"
-	if got, err := ParseDevice(sys); err != nil || got != d {
-		t.Fatalf("%q: %+v %v", sys, got, err)
-	}
-	// All of it inside the Braille: no @, parts of 16 between dots, the
-	// label and the port read back; as the system gives it too (xn--… each).
-	for _, d := range []Device{d, {Label: strings.Repeat("ноутбук ", 12), Host: "200::1", Port: DefaultPort}} {
-		link := d.BrailleLink()
-		host := strings.TrimPrefix(link, "say://")
-		if strings.ContainsAny(host, "@:") {
-			t.Fatalf("not all in Braille: %q", link)
-		}
-		for _, part := range strings.Split(host, ".") {
-			if n := utf8.RuneCountInString(part); n == 0 || n > 16 {
-				t.Fatalf("a part of %d: %q", n, link)
-			}
-		}
-		ascii, err := idna.Punycode.ToASCII(host)
-		if err != nil || len(ascii) > 253 {
-			t.Fatalf("%q: %v, %d letters", ascii, err, len(ascii))
-		}
-		want := d
-		want.Label = strings.TrimSpace(want.Label)
-		for len(want.Label) > brailleLabelMax {
-			r := []rune(want.Label)
-			want.Label = string(r[:len(r)-1])
-		}
-		for _, l := range []string{link, "say://" + ascii} {
-			if got, err := ParseDevice(l); err != nil || got != want {
-				t.Fatalf("%q: %+v %v, want %+v", l, got, err, want)
-			}
+	for _, l := range []string{link, "say://" + ascii} {
+		if got, err := ParseDevice(l); err != nil || got != want {
+			t.Fatalf("%q: %+v %v, want %+v", l, got, err, want)
 		}
 	}
 	if b := (Device{Host: "200::1", Port: DefaultPort}).BrailleLink(); utf8.RuneCountInString(b) != len("say://")+16 {
-		t.Fatalf("no label, the usual port: 16 patterns, not %q", b)
+		t.Fatalf("the usual port: 16 patterns, not %q", b)
 	}
-	// Without a label, as typed before.
+	// A v0.5.17 link, its label after the port in the Braille: the address
+	// and the port read, the label left.
+	old := oldBraille(d)
+	if got, err := ParseDevice("say://" + old); err != nil || got != want {
+		t.Fatalf("an old link %q: %+v %v", old, got, err)
+	}
+	// label@ is no address, nor are its links.
+	for _, s := range []string{"ноутбук@[201::2]:7001", "say://ноутбук@[201::2]:7001"} {
+		if _, err := ParseDevice(s); err == nil {
+			t.Fatalf("%q read", s)
+		}
+	}
 	if got, err := ParseDevice("[201::2]:7001"); err != nil || got != (Device{Host: "201::2", Port: 7001}) {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -102,4 +95,24 @@ func TestLinks(t *testing.T) {
 			t.Fatalf("%q read", s)
 		}
 	}
+}
+
+// oldBraille is a device's Braille as v0.5.17 wrote it: the address, then the
+// port and the label mixed, in parts of 16 between dots.
+func oldBraille(d Device) string {
+	b := u128Of(net.ParseIP(d.Host).To16()).mul(brailleMix).bytes()
+	rest := append(binary.BigEndian.AppendUint16(nil, uint16(d.Port)), d.Label...)
+	k := brailleKey(b, len(rest))
+	for i := range rest {
+		rest[i] ^= k[i]
+	}
+	b = append(b, rest...)
+	var s strings.Builder
+	for i, x := range b {
+		if i > 0 && i%16 == 0 {
+			s.WriteByte('.')
+		}
+		s.WriteRune(rune(brailleBase + int(x)))
+	}
+	return s.String()
 }

@@ -5,17 +5,16 @@ import (
 	"encoding/binary"
 	"math/bits"
 	"net"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 )
 
-// A device's address given away: a link say://label@[host]:port (the port
-// only when it is not the default; no label: no @), or all of it in Braille
-// patterns, say://⠜⡏…⢷.⣪⢇…: the address 16 of them, then the port and the
-// label (BrailleLink). The label is a name to show only: the address calls.
+// A device's address given away: a link say://[host]:port (the port only
+// when it is not the default), or the same in Braille patterns,
+// say://⠜⡏…⢷.⣪⢇…: the address 16 of them, then the port (BrailleLink). No
+// label in either: the address calls.
 
 // brailleBase is the first Braille pattern (⠀): a byte is the pattern of its
 // bits.
@@ -94,8 +93,8 @@ func brailleBytes(s string) ([]byte, bool) {
 	return b, true
 }
 
-// brailleKey is what the port and the label are mixed with (XOR): a stream
-// from the address as written, so that they are no pattern of their own.
+// brailleKey is what the port is mixed with (XOR): a stream from the
+// address as written, so that it is no pattern of its own.
 func brailleKey(addr []byte, n int) []byte {
 	var k []byte
 	for i := uint32(0); len(k) < n; i++ {
@@ -105,13 +104,9 @@ func brailleKey(addr []byte, n int) []byte {
 	return k[:n]
 }
 
-// brailleLabelMax is the most of a label's bytes a Braille link keeps (its
-// host stays short enough for the system's links).
-const brailleLabelMax = 64
-
 // unbraille is the device Braille patterns are (BrailleLink's, the dots
-// between their parts left out): the address 16 of them, then the port (2)
-// and the label; false: not that.
+// between their parts left out): the address 16 of them, then the port (2);
+// what follows (a label, as links of v0.5.17 had) is left; false: not that.
 func unbraille(s string) (Device, bool) {
 	b, ok := brailleBytes(strings.ReplaceAll(s, ".", ""))
 	if !ok || len(b) != 16 && len(b) < 18 {
@@ -124,44 +119,30 @@ func unbraille(s string) (Device, bool) {
 		for i := range rest {
 			rest[i] ^= k[i]
 		}
-		d.Port = int(binary.BigEndian.Uint16(rest))
-		if d.Port == 0 || !utf8.Valid(rest[2:]) {
+		if d.Port = int(binary.BigEndian.Uint16(rest)); d.Port == 0 {
 			return Device{}, false
 		}
-		d.Label = string(rest[2:])
 	}
 	return d, true
 }
 
-// Named is the device's address with its label: label@[host]:port (the port
-// only when it is not the default; no label: the address alone).
-func (d Device) Named() string { return named(d.Label) + d.user() }
+// Link is the device's address as a link: say://[host]:port (the port only
+// when it is not the default), as a card keeps it. The brackets stand as a
+// link's host's: Contacts shows it as it is (say:[host] it showed escaped).
+func (d Device) Link() string { return "say://" + d.user() }
 
-// Link is the device's address as a link: say://label@[host]:port.
-func (d Device) Link() string { return "say://" + d.Named() }
-
-// BrailleLink is all of the device in Braille patterns: say://⠜⡏…⢷.⣪⢇…, the
-// address 16 of them, then, when there is a label or the port is not the
-// default, the port and the label (up to brailleLabelMax bytes), mixed; in
-// parts of 16 between dots (a link's host is parts of at most 63 letters as
-// the system writes them, xn--…).
+// BrailleLink is the device's address in Braille patterns: say://⠜⡏…⢷.⣪⢇…,
+// the address 16 of them, then, when it is not the default, the port, mixed;
+// in parts of 16 between dots (a link's host is parts of at most 63 letters
+// as the system writes them, xn--…).
 func (d Device) BrailleLink() string {
 	ip := net.ParseIP(d.Host).To16()
 	if ip == nil {
 		return ""
 	}
 	b := u128Of(ip).mul(brailleMix).bytes()
-	label := strings.TrimSpace(d.Label)
-	for len(label) > brailleLabelMax {
-		_, n := utf8.DecodeLastRuneInString(label)
-		label = label[:len(label)-n]
-	}
-	port := d.Port
-	if port == 0 {
-		port = DefaultPort
-	}
-	if label != "" || port != DefaultPort {
-		rest := append(binary.BigEndian.AppendUint16(nil, uint16(port)), label...)
+	if port := d.Port; port != 0 && port != DefaultPort {
+		rest := binary.BigEndian.AppendUint16(nil, uint16(port))
 		k := brailleKey(b, len(rest))
 		for i := range rest {
 			rest[i] ^= k[i]
@@ -177,24 +158,6 @@ func (d Device) BrailleLink() string {
 		s.WriteRune(rune(brailleBase + int(x)))
 	}
 	return s.String()
-}
-
-// named is the label as a link's user, then @: what would end it or break
-// the link escaped (a space, @ : / ? # [ ] %), its letters as they are.
-func named(label string) string {
-	label = strings.TrimSpace(label)
-	if label == "" {
-		return ""
-	}
-	var s strings.Builder
-	for _, r := range label {
-		if r < 0x20 || r == 0x7F || strings.ContainsRune(" @:/?#[]%", r) {
-			s.WriteString("%" + strings.ToUpper(strconv.FormatInt(int64(r), 16)))
-			continue
-		}
-		s.WriteRune(r)
-	}
-	return s.String() + "@"
 }
 
 // brailleDevice is the device of a link's address part in Braille, or as

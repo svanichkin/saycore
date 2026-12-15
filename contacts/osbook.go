@@ -145,7 +145,7 @@ func (o osBook) save(p *Person) error {
 	was := p.UID // the card as the book lists it (a unified card's id)
 	op := osPerson{ID: p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Image: p.newPhoto}
 	for _, d := range p.Devices {
-		op.URL = append(op.URL, osURL{Label: d.Label, URL: d.uri()})
+		op.URL = append(op.URL, osURL{Label: d.Label, URL: d.Link()})
 	}
 	in, _ := json.Marshal(op) // strings and bytes: no error
 	out, err := o.write(in)
