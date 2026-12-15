@@ -426,9 +426,19 @@ func deviceOf(p prop) (Device, bool) {
 	return Device{Host: host, Port: port}, true
 }
 
-// ParseAddr reads an address as typed or pasted: [host]:port, [host], or a
-// bare IPv6 address; the port is DefaultPort when it names none.
+// ParseAddr reads an address as typed or pasted (ParseDevice's), its label
+// left out.
 func ParseAddr(s string) (host string, port int, err error) {
+	d, err := ParseDevice(s)
+	return d.Host, d.Port, err
+}
+
+// ParseDevice reads an address as typed or pasted: [host]:port, [host], a
+// bare IPv6 address, or its 16 Braille patterns (Braille) with :port; a
+// link's too (say://…, as cards keep them say:…), and before any of them a
+// label and @ (label@[host]:port, Device.Link's). The port is DefaultPort
+// when it names none.
+func ParseDevice(s string) (Device, error) {
 	s = strings.TrimSpace(s)
 	switch low := strings.ToLower(s); { // a link: say://… or, as cards keep them, say:…
 	case strings.HasPrefix(low, "say://"):
@@ -436,29 +446,42 @@ func ParseAddr(s string) (host string, port int, err error) {
 	case strings.HasPrefix(low, "say:"):
 		s = s[len("say:"):]
 	}
-	if u, err := url.PathUnescape(s); err == nil { // a link's %5B…%5D
+	if u, err := url.PathUnescape(s); err == nil { // a link's %5B…%5D, a label's letters
 		s = u
 	}
 	s = strings.TrimSuffix(s, "/")
-	port = DefaultPort
+	d := Device{Port: DefaultPort}
+	if i := strings.LastIndex(s, "@"); i >= 0 { // label@address
+		d.Label, s = strings.TrimSpace(s[:i]), s[i+1:]
+	}
 	switch {
 	case strings.HasPrefix(s, "["):
 		if h, p, e := net.SplitHostPort(s); e == nil {
 			n, e := strconv.Atoi(p)
 			if e != nil || n <= 0 || n > 65535 {
-				return "", 0, fmt.Errorf("bad port %q", p)
+				return Device{}, fmt.Errorf("bad port %q", p)
 			}
-			host, port = h, n
+			d.Host, d.Port = h, n
 		} else {
-			host = strings.Trim(s, "[]")
+			d.Host = strings.Trim(s, "[]")
 		}
-	default:
-		host = s
+	case net.ParseIP(s) != nil:
+		d.Host = s
+	default: // Braille, or the system's xn--… of it, then :port
+		h, p, found := strings.Cut(s, ":")
+		if found {
+			n, e := strconv.Atoi(p)
+			if e != nil || n <= 0 || n > 65535 {
+				return Device{}, fmt.Errorf("bad port %q", p)
+			}
+			d.Port = n
+		}
+		d.Host = hostOf(h)
 	}
-	if net.ParseIP(host) == nil {
-		return "", 0, fmt.Errorf("not an address: %q", s)
+	if net.ParseIP(d.Host) == nil {
+		return Device{}, fmt.Errorf("not an address: %q", s)
 	}
-	return host, port, nil
+	return d, nil
 }
 
 // abLabel unwraps the labels macOS Contacts writes for its own names

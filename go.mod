@@ -3,6 +3,7 @@ module github.com/svanichkin/saycore
 go 1.27.4
 
 require (
+	filippo.io/edwards25519 v1.2.0
 	github.com/VoiceBlender/goamr-nb v1.1.0
 	github.com/danieldonoghue/govoip-dsp v0.1.0-rc.2
 	github.com/fsnotify/fsnotify v1.9.0
@@ -13,13 +14,14 @@ require (
 	github.com/svanichkin/ygg v0.7.3
 	github.com/thesyncim/gopus v0.2.2
 	github.com/yggdrasil-network/yggdrasil-go v0.5.15
+	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.45.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	gvisor.dev/gvisor v0.0.0-20261211183550-f1f2ead70338
 )
 
 require (
-	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Arceliar/ironwood v0.0.0-20261023231900-0712eccbb962 // indirect
 	github.com/Arceliar/phony v0.0.0-20220903101357-530938a4b13d // indirect
 	github.com/bits-and-blooms/bitset v1.30.0 // indirect
@@ -36,9 +38,7 @@ require (
 	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp v0.0.0-20261210151726-b1bff2ab1152 // indirect
-	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
