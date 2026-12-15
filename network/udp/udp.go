@@ -423,23 +423,29 @@ func StartSession(pc net.PacketConn, remote *net.UDPAddr, peerCodec string, peer
 		onRender := aec.playback
 		log.Printf("[audio] speaker buffer %d ms (%d x %d ms), jitter buffer lead %d ms",
 			audioSpeakerPeriodMs*audioSpeakerPeriods, audioSpeakerPeriods, audioSpeakerPeriodMs, audioBufferLeadFrames*audioFrameMillis)
-		sp, err := startSpeaker(audioSampleRate, audioChannels, audioSampleRate*audioSpeakerPeriodMs/1000, audioSpeakerPeriods,
-			mediaTickSamples, audioSpeakerOut, stopCh, onRender, stop)
-		if err != nil {
-			return nil, fmt.Errorf("speaker: %w", err)
+		// No speaker (none on the machine, or held by another program): the
+		// call goes on, as without a camera; the voice heard is dropped (the
+		// queue drops its oldest frames).
+		if sp, err := startSpeaker(audioSampleRate, audioChannels, audioSampleRate*audioSpeakerPeriodMs/1000, audioSpeakerPeriods,
+			mediaTickSamples, audioSpeakerOut, stopCh, onRender, stop); err != nil {
+			log.Printf("[audio] no speaker, the voice heard is not played: %v", err)
+		} else {
+			// Echo of rendered audio reaches the mic about one device buffer later.
+			delay := min(sp.LatencySamples()-audioSampleRate*audioEchoDelayMarginMs/1000, audioEchoMaxDelaySamples)
+			aec.setSpeakerPeriod(audioSpeakerPeriodFrames)
+			aec.setReferenceDelay(delay)
+			log.Printf("[audio/aec] reference delay %d ms (speaker buffer %d ms)", delay*1000/audioSampleRate, sp.LatencySamples()*1000/audioSampleRate)
+			curSpeaker.Store(sp)
 		}
-		// Echo of rendered audio reaches the mic about one device buffer later.
-		delay := min(sp.LatencySamples()-audioSampleRate*audioEchoDelayMarginMs/1000, audioEchoMaxDelaySamples)
-		aec.setSpeakerPeriod(audioSpeakerPeriodFrames)
-		aec.setReferenceDelay(delay)
-		log.Printf("[audio/aec] reference delay %d ms (speaker buffer %d ms)", delay*1000/audioSampleRate, sp.LatencySamples()*1000/audioSampleRate)
-		curSpeaker.Store(sp)
 
 		// Open capture last, immediately before starting its consumer.
 		if micEnabled {
-			audioMicIn, err = startMic(sessionCtx, audioSampleRate, audioChannels)
+			// No microphone: the call goes on as with -nomic, no voice sent.
+			mic, err := startMic(sessionCtx, audioSampleRate, audioChannels)
 			if err != nil {
-				return nil, fmt.Errorf("mic stream: %w", err)
+				log.Printf("[audio] no microphone, no voice sent: %v", err)
+			} else {
+				audioMicIn = mic
 			}
 		} else {
 			// Listen only: no capture, so no audio is sent (the sender exits).

@@ -215,8 +215,8 @@ func TestWriteSayAddress(t *testing.T) {
 	data, _ := os.ReadFile(p.file)
 	s := strings.Join(unfold(data), "\n")
 	for _, want := range []string{
-		"item1.URL:say:[200::1]:7000", "item1.X-ABLabel:ноутбук",
-		"item2.URL:say:[201::2]\n", "item2.X-ABLabel:телефон",
+		"item1.URL:say://[200::1]:7000", "item1.X-ABLabel:ноутбук",
+		"item2.URL:say://[201::2]\n", "item2.X-ABLabel:телефон",
 	} {
 		if !strings.Contains(s+"\n", want) {
 			t.Errorf("no %q in\n%s", want, s)
@@ -247,7 +247,7 @@ func TestSameAddressOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(p.file)
-	if strings.Contains(string(data), "IMPP") || strings.Count(string(data), "say:[200::1]:7000") != 1 {
+	if strings.Contains(string(data), "IMPP") || strings.Count(string(data), "say://[200::1]:7000") != 1 || strings.Contains(string(data), "say:[") {
 		t.Fatalf("after the save:\n%s", data)
 	}
 }

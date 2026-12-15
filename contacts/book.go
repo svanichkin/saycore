@@ -37,9 +37,10 @@ func (d Device) Shown() string {
 	return "[" + d.Host + "]:" + strconv.Itoa(d.Port)
 }
 
-// uri is the device's address in a card, a link: say:[host]:port (the
-// port only when it is not the default).
-func (d Device) uri() string { return "say:" + d.user() }
+// uri is the device's address in a card, a link: say://[host]:port (the
+// port only when it is not the default). The brackets stand as a link's
+// host's: Contacts shows it as it is (say:[host] it showed escaped).
+func (d Device) uri() string { return "say://" + d.user() }
 
 // user is the address as the instant messaging name: [host], with the
 // port when it is not the default.
@@ -398,9 +399,10 @@ func rawOf(c *card, name string) string {
 	return ""
 }
 
-// deviceOf reads a Say address from a URL property (say:[host]:port, as
-// Say writes it), or an instant messaging one (as Say wrote it before):
-// say:[host]:port, say://[host]:port, say:host.
+// deviceOf reads a Say address from a URL property (say://[host]:port, as
+// Say writes it; say:[host]:port, as it wrote it before), or an instant
+// messaging one (as Say wrote it before that): say:[host]:port,
+// say://[host]:port, say:host.
 func deviceOf(p prop) (Device, bool) {
 	if p.name != "URL" && p.name != "IMPP" && p.name != "X-SAY" {
 		return Device{}, false

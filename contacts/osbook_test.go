@@ -148,7 +148,7 @@ func TestSaveOS(t *testing.T) {
 	if err := sys.save(p); err != nil || p.UID != "new1" || !p.osPhoto || p.photoTag == "" {
 		t.Fatalf("%v %+v", err, p)
 	}
-	if w := f.written[0]; len(w.URL) != 1 || w.URL[0].URL != "say:[201::1]" || w.Image == nil {
+	if w := f.written[0]; len(w.URL) != 1 || w.URL[0].URL != "say://[201::1]" || w.Image == nil {
 		t.Fatalf("written %+v", w)
 	}
 	// saved through a linked card: both ids drawn anew

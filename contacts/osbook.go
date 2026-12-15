@@ -25,7 +25,7 @@ type osPerson struct {
 	Nick   string  `json:"nick"`
 	Name   string  `json:"name"`  // the company, for a card without a name
 	IM     []osIM  `json:"im"`    // instant messaging (Say's before)
-	URL    []osURL `json:"url"`   // links: Say's say:[host]:port
+	URL    []osURL `json:"url"`   // links: Say's say://[host]:port
 	Photo  bool    `json:"photo"` // the card has a picture (readOSPhoto)
 	// Image: a picture to write (written: empty, none; nil: as it is).
 	Image *[]byte `json:"image,omitempty"`

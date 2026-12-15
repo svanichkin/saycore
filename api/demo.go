@@ -3,8 +3,10 @@ package api
 import (
 	"time"
 
+	"github.com/svanichkin/saycore/codec"
 	"github.com/svanichkin/saycore/core/callstate"
 	"github.com/svanichkin/saycore/core/chat"
+	"github.com/svanichkin/saycore/core/screen"
 )
 
 // A call with no network under it, as for screenshots and tests (Demo is
@@ -25,6 +27,10 @@ func DemoCall(on bool) {
 // keySelf is Address with no node up: the key's (Configure), or Demo's;
 // under mu.
 var keySelf string
+
+// DemoRemoteFrame gives the peer's view frame f, as a call's video does
+// (those watching the peer's frames told).
+func DemoRemoteFrame(f *codec.TextFrame) { screen.TellRemote(f) }
 
 // DemoPeer makes the call one with host.
 func DemoPeer(host string) { notePeer(host) }

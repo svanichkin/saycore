@@ -26,7 +26,7 @@ func TestMyCardSent(t *testing.T) {
 		t.Skip("no extended attributes: no card of ours in a folder")
 	}
 	data := string(s.MyCard())
-	for _, want := range []string{"FN:Alice Ivanova", "NICKNAME:al", "say:[200::1]", "X-ABLabel:phone", "say:[200::2]:7001"} {
+	for _, want := range []string{"FN:Alice Ivanova", "NICKNAME:al", "say://[200::1]", "X-ABLabel:phone", "say://[200::2]:7001"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("no %q in\n%s", want, data)
 		}
@@ -47,7 +47,7 @@ func TestShareCard(t *testing.T) {
 		t.Skip("no extended attributes: no card of ours in a folder")
 	}
 	data := string(s.ShareCard())
-	for _, want := range []string{"FN:Alice Ivanova", "NICKNAME:al", "say:[200::1]", "X-ABLabel:laptop", "PHOTO;ENCODING=b;TYPE=JPEG:AAAA"} {
+	for _, want := range []string{"FN:Alice Ivanova", "NICKNAME:al", "say://[200::1]", "X-ABLabel:laptop", "PHOTO;ENCODING=b;TYPE=JPEG:AAAA"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("no %q in\n%s", want, data)
 		}

@@ -25,6 +25,10 @@ func SetScreen(s Screen) {
 	screen.Set(s)
 }
 
+// CurrentScreen is the screen calls are shown on now (SetScreen's; with
+// none set, the core's own).
+func CurrentScreen() Screen { return screen.Get() }
+
 // viewChanges carries the screen's View changed (ViewChanged) to the call
 // on: its peer is asked for the new size.
 var viewChanges = make(chan tcp.TermSize, 4)

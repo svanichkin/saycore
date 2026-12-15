@@ -187,9 +187,16 @@ static char *sayContactsWrite(const char *in) {
 		NSError *err = nil;
 		NSString *ident = p[@"id"];
 		CNMutableContact *m = nil;
+		NSString *image = p[@"image"]; // a picture to write (base64; empty: none), absent: as it is
+		BOOL newImage = [image isKindOfClass:[NSString class]];
+		// A Memoji's recipe stays on the card beside a picture written in
+		// its place, and Contacts shows the card with neither: written
+		// with the picture, as Contacts' own does (where the system has it).
+		BOOL memoji = newImage && [CNMutableContact instancesRespondToSelector:NSSelectorFromString(@"setMemojiMetadata:")];
 		if (ident.length > 0) {
-			NSArray *keys = @[CNContactGivenNameKey, CNContactFamilyNameKey, CNContactMiddleNameKey,
-				CNContactNicknameKey, CNContactInstantMessageAddressesKey, CNContactUrlAddressesKey, CNContactImageDataKey];
+			NSMutableArray *keys = [@[CNContactGivenNameKey, CNContactFamilyNameKey, CNContactMiddleNameKey,
+				CNContactNicknameKey, CNContactInstantMessageAddressesKey, CNContactUrlAddressesKey, CNContactImageDataKey] mutableCopy];
+			if (memoji) [keys addObject:@"memojiMetadata"];
 			CNContact *c = [store unifiedContactWithIdentifier:ident keysToFetch:keys error:&err];
 			if (c == nil) return sayJSON(@{@"error": err ? err.localizedDescription : @"no such card"});
 			m = [c mutableCopy];
@@ -219,10 +226,10 @@ static char *sayContactsWrite(const char *in) {
 			}
 		}
 		m.urlAddresses = urls;
-		NSString *image = p[@"image"]; // a picture to write (base64; empty: none), absent: as it is
-		if ([image isKindOfClass:[NSString class]]) {
+		if (newImage) {
 			NSData *data = [[NSData alloc] initWithBase64EncodedString:image options:0];
 			m.imageData = data.length > 0 ? data : nil;
+			if (memoji) [m setValue:nil forKey:@"memojiMetadata"];
 		}
 		CNSaveRequest *req = [CNSaveRequest new];
 		if (ident.length > 0) {
