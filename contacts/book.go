@@ -640,14 +640,19 @@ func newUID() string {
 
 // writeNames writes the person's names on the card: the name from its
 // parts (a card with none, only FN, as some programs write, keeps the name
-// it has), and the nickname.
+// it has; parts emptied leave the nickname as its name), and the nickname.
 func writeNames(c *card, p *Person) {
 	if full := joinName(p.Given, p.Middle, p.Family); full != "" {
 		p.fn = full
 		c.set("FN", escape(p.fn))
 		c.set("N", escape(p.Family)+";"+escape(p.Given)+";"+escape(p.Middle)+";;")
-	} else if c.get("FN") == "" {
-		c.set("FN", escape(p.Display(ShowGivenFamily))) // vCard wants one: the nickname, if all there is
+	} else if emptied := strings.Trim(c.get("N"), "; ") != ""; emptied || c.get("FN") == "" {
+		if emptied { // the parts all emptied: not the name it had
+			c.set("N", "")
+			p.fn = ""
+		}
+		p.fn = p.Display(ShowGivenFamily) // vCard wants an FN: the nickname, if all there is
+		c.set("FN", escape(p.fn))
 	}
 	c.set("NICKNAME", escape(p.Nick))
 }

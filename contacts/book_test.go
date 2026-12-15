@@ -303,6 +303,25 @@ func TestSaveKeepsFN(t *testing.T) {
 	}
 }
 
+// A name's parts all emptied stay empty: the nickname names the card.
+func TestSaveClearsName(t *testing.T) {
+	dir := t.TempDir()
+	b, _ := Load(dir)
+	if err := b.Save(&Person{Given: "Ivan", Nick: "localhost"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = Load(dir)
+	p := b.All[0].Clone()
+	p.Given = ""
+	if err := b.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = Load(dir)
+	if q := b.All[0]; q.Given != "" || q.Name() != "localhost" {
+		t.Fatalf("given %q, name %q", q.Given, q.Name())
+	}
+}
+
 // The "me" mark: read back, kept when Say rewrites the file, moved by SetMe.
 func TestMeMark(t *testing.T) {
 	dir := t.TempDir()
