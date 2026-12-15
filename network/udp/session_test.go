@@ -165,9 +165,11 @@ func TestSessionFailures(t *testing.T) {
 	startSpeaker = func(int, int, int, int, int, *device.PlaybackQueue, <-chan struct{}, func([]int16), func()) (*device.Speaker, error) {
 		return nil, errors.New("no speaker")
 	}
-	if _, err := StartSession(pc, nil, "", 30, false); err == nil {
-		t.Fatal("a call with no speaker")
+	s, err = StartSession(pc, nil, "", 30, false)
+	if err != nil {
+		t.Fatal("no speaker: the call still goes, the voice not played:", err)
 	}
+	s.Stop()
 }
 
 // The same through bad paths: losses, a narrow link; each side's media
@@ -355,9 +357,10 @@ func TestSessionStartup(t *testing.T) {
 	startMic = func(context.Context, int, int) (<-chan device.AudioCaptureFrame, error) {
 		return nil, errors.New("no mic")
 	}
-	if _, err := start(); err == nil {
-		t.Fatal("a call with a microphone that fails")
+	if s, err = start(); err != nil {
+		t.Fatal("a microphone that fails: the call still goes, no voice sent:", err)
 	}
+	s.Stop()
 	startSpeaker = func(_, _, _, _, _ int, _ *device.PlaybackQueue, _ <-chan struct{}, _ func([]int16), onStop func()) (*device.Speaker, error) {
 		onStop() // the speaker gone at once
 		return nil, nil
