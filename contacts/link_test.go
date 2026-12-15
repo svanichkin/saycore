@@ -18,8 +18,8 @@ func TestBraille(t *testing.T) {
 			t.Fatalf("%s: %q", h, b)
 		}
 		back, ok := unbraille(b)
-		if !ok || !net.ParseIP(back).Equal(net.ParseIP(h)) {
-			t.Fatalf("%s: %q back %q %v", h, b, back, ok)
+		if !ok || !net.ParseIP(back.Host).Equal(net.ParseIP(h)) || back.Port != DefaultPort || back.Label != "" {
+			t.Fatalf("%s: %q back %+v %v", h, b, back, ok)
 		}
 	}
 	if Braille("nothing") != "" {
@@ -58,6 +58,38 @@ func TestLinks(t *testing.T) {
 	sys := "say://%D0%BD%D0%BE%D1%83%D1%82%D0%B1%D1%83%D0%BA@" + ascii + ":7001"
 	if got, err := ParseDevice(sys); err != nil || got != d {
 		t.Fatalf("%q: %+v %v", sys, got, err)
+	}
+	// All of it inside the Braille: no @, parts of 16 between dots, the
+	// label and the port read back; as the system gives it too (xn--… each).
+	for _, d := range []Device{d, {Label: strings.Repeat("ноутбук ", 12), Host: "200::1", Port: DefaultPort}} {
+		link := d.BrailleLink()
+		host := strings.TrimPrefix(link, "say://")
+		if strings.ContainsAny(host, "@:") {
+			t.Fatalf("not all in Braille: %q", link)
+		}
+		for _, part := range strings.Split(host, ".") {
+			if n := utf8.RuneCountInString(part); n == 0 || n > 16 {
+				t.Fatalf("a part of %d: %q", n, link)
+			}
+		}
+		ascii, err := idna.Punycode.ToASCII(host)
+		if err != nil || len(ascii) > 253 {
+			t.Fatalf("%q: %v, %d letters", ascii, err, len(ascii))
+		}
+		want := d
+		want.Label = strings.TrimSpace(want.Label)
+		for len(want.Label) > brailleLabelMax {
+			r := []rune(want.Label)
+			want.Label = string(r[:len(r)-1])
+		}
+		for _, l := range []string{link, "say://" + ascii} {
+			if got, err := ParseDevice(l); err != nil || got != want {
+				t.Fatalf("%q: %+v %v, want %+v", l, got, err, want)
+			}
+		}
+	}
+	if b := (Device{Host: "200::1", Port: DefaultPort}).BrailleLink(); utf8.RuneCountInString(b) != len("say://")+16 {
+		t.Fatalf("no label, the usual port: 16 patterns, not %q", b)
 	}
 	// Without a label, as typed before.
 	if got, err := ParseDevice("[201::2]:7001"); err != nil || got != (Device{Host: "201::2", Port: 7001}) {

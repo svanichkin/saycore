@@ -434,7 +434,7 @@ func ParseAddr(s string) (host string, port int, err error) {
 }
 
 // ParseDevice reads an address as typed or pasted: [host]:port, [host], a
-// bare IPv6 address, or its 16 Braille patterns (Braille) with :port; a
+// bare IPv6 address, or all of the device in Braille (BrailleLink); a
 // link's too (say://…, as cards keep them say:…), and before any of them a
 // label and @ (label@[host]:port, Device.Link's). The port is DefaultPort
 // when it names none.
@@ -467,16 +467,23 @@ func ParseDevice(s string) (Device, error) {
 		}
 	case net.ParseIP(s) != nil:
 		d.Host = s
-	default: // Braille, or the system's xn--… of it, then :port
-		h, p, found := strings.Cut(s, ":")
+	default: // all of it in Braille (BrailleLink), or the system's xn--… of it
+		h, p, found := strings.Cut(s, ":") // an address alone in Braille, then :port
+		b, ok := brailleDevice(h)
+		if !ok {
+			return Device{}, fmt.Errorf("not an address: %q", s)
+		}
 		if found {
 			n, e := strconv.Atoi(p)
 			if e != nil || n <= 0 || n > 65535 {
 				return Device{}, fmt.Errorf("bad port %q", p)
 			}
-			d.Port = n
+			b.Port = n
 		}
-		d.Host = hostOf(h)
+		if b.Label == "" {
+			b.Label = d.Label
+		}
+		d = b
 	}
 	if net.ParseIP(d.Host) == nil {
 		return Device{}, fmt.Errorf("not an address: %q", s)
