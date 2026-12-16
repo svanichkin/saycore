@@ -33,6 +33,8 @@ const (
 	frameVideoCtl   byte = 0x11 // receiver → sender: a video control message (network/udp/video_layers.go)
 	frameCard       byte = 0x12 // each side's own card, once after the handshake (card.go)
 	frameHear       byte = 0x13 // receiver → sender: its sound played (1) or not (0): none sent then (hear.go)
+	frameFileAccept byte = 0x15 // receiver → sender: the file offered (frameFileStart) is taken: send it
+	frameFileCancel byte = 0x16 // sender → receiver: the file offered or coming is stopped
 )
 
 // framedConn wraps a net.Conn and serializes writes so that higher-level framed messages
@@ -147,7 +149,7 @@ func serveControlFrames(br *bufio.Reader, s controlSession) {
 				s.peerBye.Store(true)
 			}
 			return
-		case frameChat, frameFileStart, frameFileChunk, frameFileEnd, frameFileResult:
+		case frameChat, frameFileStart, frameFileChunk, frameFileEnd, frameFileResult, frameFileAccept, frameFileCancel:
 			handleChatFrame(s.conn, t, payload, s.incoming)
 		case frameVideoCtl:
 			callstate.NotePeerVideoCtl(payload)

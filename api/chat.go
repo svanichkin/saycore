@@ -54,6 +54,10 @@ type File struct {
 // A file's states (File.State), and the reason of one that cannot be sent.
 const (
 	FileWaiting     = chat.FileWaiting     // not sent: another is being sent
+	FileAsking      = chat.FileAsking      // offered to the peer: its answer awaited (ChatCancelFile)
+	FileOffered     = chat.FileOffered     // the peer offers it: ours awaited (ChatAcceptFile, ChatDeclineFile)
+	FileDeclined    = chat.FileDeclined    // not taken: by us, or by the peer (AtPeer)
+	FileCancelled   = chat.FileCancelled   // stopped while it went: by us, or by the peer (AtPeer)
 	FileSending     = chat.FileSending     // going to the peer
 	FileConfirming  = chat.FileConfirming  // gone, the peer has not said it is saved
 	FileSent        = chat.FileSent        // saved there
@@ -120,6 +124,23 @@ func ChatSend(text string) bool { return chat.SendText(text) }
 // it is read while it goes) to the peer, its progress and its end in the
 // chat; false: no call, or a file is being sent.
 func ChatSendFile(path string) bool { return chat.SendFile(path) }
+
+// ChatAcceptFile takes the file the peer offers: it comes, saved in the
+// downloads (SetDownloads); false: none is offered.
+func ChatAcceptFile() bool { return chat.Answer(true) }
+
+// ChatDeclineFile declines the file the peer offers; false: none is.
+func ChatDeclineFile() bool { return chat.Answer(false) }
+
+// ChatCancelFile stops the file going: ours (local: offered or being
+// sent) or the peer's (being received, or offered: declined), the other
+// side told; false: none goes that way.
+func ChatCancelFile(local bool) bool {
+	if local {
+		return chat.CancelSending()
+	}
+	return chat.CancelReceiving()
+}
 
 // SetDownloads is the folder the files received in a call's chat are
 // saved in (a phone's: one its Files app shows; "": the user's Downloads).

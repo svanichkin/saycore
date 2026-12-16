@@ -93,12 +93,17 @@ import (
 //	   babe): its BSP1 bands no longer carry the retired film grain and
 //	   least-side bits, so nothing of a peer before 23 could be shown, nor
 //	   of ours to it: 23 is the oldest talked to
+//	24 a file is offered before it goes: frameFileStart asks, the receiver
+//	   takes it (frameFileAccept) or declines it (frameFileResult 2), and
+//	   either side stops it while it goes (frameFileCancel, frameFileResult
+//	   3); a peer of 23 would send its files unasked: 24 is the oldest
+//	   talked to
 //
 // Peers from MinProtocolVersion on are accepted: the video formats of
 // older ones are gone.
 const (
-	ProtocolVersion    = 23
-	MinProtocolVersion = 23
+	ProtocolVersion    = 24
+	MinProtocolVersion = 24
 )
 
 // incompatibleReply answers a HELLO from a peer this build cannot talk to.

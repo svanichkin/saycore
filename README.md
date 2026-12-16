@@ -21,7 +21,7 @@ Anything else can be too.
   ([Babe](https://github.com/svanichkin/Babe): pixels, or text cells for a
   terminal), the voice (AMR-NB, Opus, G.722) with the system's echo
   cancellation, a send rate that follows the path.
-- **Chat and files** during a call.
+- **Chat and files** during a call: a file offered is taken or declined, and either side can stop it.
 - **Contacts**: the system's address book or a folder of vCards, who is
   online, the calls made to them (`core/app`).
 - **What a screen needs to draw a call**: the figures under the views, the
@@ -134,8 +134,9 @@ and gives it through `api.Settings.PushPart` and `PushKey`.
 What goes over the network (the handshake, control frames, the video and the
 voice) has a protocol version, `ProtocolVersion` in `network/tcp/hello.go`,
 with its history beside it. A change to it is a new version. Peers older
-than `MinProtocolVersion` are refused (23: Babe's smooth video changed its
-format, so nothing older could show it).
+than `MinProtocolVersion` are refused (24: a file in the chat is offered
+first and goes only once the peer takes it, and either side can stop it;
+a peer of 23 would send its files unasked).
 
 ## License
 

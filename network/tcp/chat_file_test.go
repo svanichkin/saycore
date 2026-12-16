@@ -44,18 +44,50 @@ func downloadsIn(t *testing.T, dir string) {
 	t.Cleanup(func() { SetDownloads("") })
 }
 
-// serveChat answers on conn as a peer does: each frame to handleChatFrame.
-func serveChat(conn net.Conn) {
+// serveChat answers on conn as a peer does: each frame to handleChatFrame,
+// each file offered taken.
+func serveChat(conn net.Conn) { serveChatAnswering(conn, acceptIncoming) }
+
+// serveChatAnswering is serveChat answering each file offered with answer.
+func serveChatAnswering(conn net.Conn, answer func(net.Conn, **incomingFile)) {
 	br := bufio.NewReader(conn)
 	var in *incomingFile
 	for {
 		t, p, err := readFrame(br)
 		if err != nil {
-			closeIncoming(&in)
+			endIncoming(&in)
 			return
 		}
 		handleChatFrame(conn, t, p, &in)
+		if t == frameFileStart && in != nil && answer != nil {
+			answer(conn, &in)
+		}
 	}
+}
+
+// autoAccept takes every file offered over a line with no peer answering
+// (its sender's waiting results told so), until the test ends.
+func autoAccept(t *testing.T) {
+	t.Helper()
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() {
+		told := map[any]bool{}
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+			pendingFileResults.Range(func(k, v any) bool {
+				if !told[k] {
+					told[k] = true
+					v.(chan fileResult) <- fileResult{status: fileAccepted}
+				}
+				return true
+			})
+		}
+	}()
 }
 
 // pair is a call's control connection, both ends answering as peers do.
@@ -83,7 +115,7 @@ func TestFileSent(t *testing.T) {
 	src := writeFileOf(t, t.TempDir(), "a.txt", 2*fileChunkBytes+10)
 	conn := pair(t)
 	for k := range 2 { // the second time: another name
-		sendFile(conn, src, nil)
+		sendFile(conn, src, nil, nil)
 		if f := lastFile(true); f == nil || f.State != chat.FileSent || f.Done != int64(2*fileChunkBytes+10) {
 			t.Fatalf("send %d: %+v", k, f)
 		}
@@ -97,11 +129,11 @@ func TestFileSent(t *testing.T) {
 		t.Fatalf("received %+v", f)
 	}
 
-	sendFile(conn, filepath.Join(dl, "none"), nil)
+	sendFile(conn, filepath.Join(dl, "none"), nil, nil)
 	if f := lastFile(true); f.State != chat.FileFailed || f.AtPeer {
 		t.Fatalf("a file not there: %+v", f)
 	}
-	sendFile(conn, dl, nil)
+	sendFile(conn, dl, nil, nil)
 	if f := lastFile(true); f.State != chat.FileFailed || f.Reason != chat.NotRegular {
 		t.Fatalf("a folder: %+v", f)
 	}
@@ -112,7 +144,7 @@ func TestFileSent(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(ro, 0o700) })
 	downloadsIn(t, ro)
 	big := writeFileOf(t, t.TempDir(), "big.bin", 6*fileChunkBytes)
-	sendFile(conn, big, newAdaptiveFilePacer())
+	sendFile(conn, big, newAdaptiveFilePacer(), nil)
 	if f := lastFile(true); f.State != chat.FileFailed || !f.AtPeer {
 		t.Fatalf("the peer's failure: %+v", f)
 	}
@@ -138,9 +170,10 @@ type dumb struct{ net.Conn }
 func (dumb) Write(b []byte) (int, error) { return len(b), nil }
 
 func TestFileSendFailures(t *testing.T) {
+	autoAccept(t)
 	src := writeFileOf(t, t.TempDir(), "a.txt", 10)
 	for writes, what := range map[int]string{0: "the start", 2: "a chunk", 4: "the end"} {
-		sendFile(&failConn{left: writes}, src, nil)
+		sendFile(&failConn{left: writes}, src, nil, nil)
 		if f := lastFile(true); f.State != chat.FileFailed {
 			t.Errorf("%s not written: %+v", what, f)
 		}
@@ -149,7 +182,7 @@ func TestFileSendFailures(t *testing.T) {
 	was := fileResultTimeout
 	fileResultTimeout = 10 * time.Millisecond
 	t.Cleanup(func() { fileResultTimeout = was })
-	sendFile(dumb{}, src, nil)
+	sendFile(dumb{}, src, nil, nil)
 	if f := lastFile(true); f.State != chat.FileUnconfirmed {
 		t.Fatalf("never confirmed: %+v", f)
 	}
@@ -165,12 +198,15 @@ func TestFileSendFailures(t *testing.T) {
 			if err != nil {
 				return
 			}
+			if ty == frameFileStart {
+				writeFrame(b, frameFileAccept, p[:4])
+			}
 			if ty == frameFileEnd {
 				writeFrame(b, frameFileResult, encodeFileResult(binary.BigEndian.Uint32(p), fileResultFailed, "disk full"))
 			}
 		}
 	}()
-	sendFile(a, src, nil)
+	sendFile(a, src, nil, nil)
 	if f := lastFile(true); f.State != chat.FileFailed || f.Reason != "disk full" || !f.AtPeer {
 		t.Fatalf("refused at the end: %+v", f)
 	}
@@ -179,7 +215,7 @@ func TestFileSendFailures(t *testing.T) {
 	wasOpen := openFile
 	t.Cleanup(func() { openFile = wasOpen })
 	openFile = func(string) (fs.File, error) { return badFile{}, nil }
-	sendFile(dumb{}, "/x/"+strings.Repeat("я", 200), nil)
+	sendFile(dumb{}, "/x/"+strings.Repeat("я", 200), nil, nil)
 	if f := lastFile(true); f.State != chat.FileFailed || f.Reason != "bad disk" || len(f.Name) > 255 {
 		t.Fatalf("a read failed: %+v", f)
 	}
@@ -219,6 +255,7 @@ func TestFileReceiveEdges(t *testing.T) {
 	}
 	end := func(id uint32) []byte { return binary.BigEndian.AppendUint32(nil, id) }
 	h := func(ty byte, p []byte) { handleChatFrame(nil, ty, p, &in) }
+	take := func() { acceptIncoming(nil, &in) }
 
 	h(frameChat, []byte("hi"))
 	if lastText() != "hi" {
@@ -242,9 +279,16 @@ func TestFileReceiveEdges(t *testing.T) {
 
 	h(frameFileStart, start(1, 5, "a.txt"))
 	h(frameFileStart, start(2, 5, "b.txt")) // another: the first interrupted
-	if in == nil || in.id != 2 {
-		t.Fatal("the second not begun")
+	if in == nil || in.id != 2 || in.file != nil {
+		t.Fatal("the second not offered")
 	}
+	h(frameFileChunk, chunk(2, 0, "x")) // not taken yet: dropped
+	h(frameFileEnd, end(2))
+	if in == nil || in.received != 0 {
+		t.Fatal("a file not taken written")
+	}
+	take()
+	take()                                   // taken already: nothing more
 	h(frameFileChunk, chunk(2, 3, "xx"))     // not where it is
 	h(frameFileChunk, chunk(2, 0, "xxxxxx")) // more than it said
 	h(frameFileEnd, []byte{0})               // not an end
@@ -255,18 +299,21 @@ func TestFileReceiveEdges(t *testing.T) {
 
 	// the part cannot be written, closed, renamed
 	h(frameFileStart, start(3, 5, "c.txt"))
+	take()
 	in.file.Close()
 	h(frameFileChunk, chunk(3, 0, "xx"))
 	if f := lastFile(false); f.State != chat.FileFailed || in != nil {
 		t.Fatalf("not written: %+v", f)
 	}
 	h(frameFileStart, start(4, 0, "d.txt"))
+	take()
 	in.file.Close()
 	h(frameFileEnd, end(4))
 	if f := lastFile(false); f.State != chat.FileFailed {
 		t.Fatalf("not closed: %+v", f)
 	}
 	h(frameFileStart, start(5, 0, "e.txt"))
+	take()
 	os.Remove(in.tmp)
 	os.Mkdir(filepath.Join(dl, "e.txt"), 0o700) // not where it goes either
 	os.WriteFile(filepath.Join(dl, "e.txt", "x"), nil, 0o600)
@@ -281,14 +328,17 @@ func TestFileReceiveEdges(t *testing.T) {
 	os.WriteFile(file, nil, 0o600)
 	SetDownloads(filepath.Join(file, "sub"))
 	h(frameFileStart, start(6, 1, "f.txt"))
+	take()
 	ro := filepath.Join(t.TempDir(), "ro")
 	os.Mkdir(ro, 0o500)
 	t.Cleanup(func() { os.Chmod(ro, 0o700) })
 	SetDownloads(ro)
 	h(frameFileStart, start(7, 1, "g.txt"))
+	take()
 	SetDownloads("")
 	t.Setenv("HOME", "")
 	h(frameFileStart, start(8, 1, "h.txt"))
+	take()
 	if in != nil {
 		t.Fatal("begun with nowhere to save")
 	}
@@ -316,7 +366,8 @@ func TestChatActions(t *testing.T) {
 		}
 		io.Copy(io.Discard, b)
 	}()
-	installChatActions(a, nil)
+	var in *incomingFile
+	installChatActions(a, nil, &in, nil)
 	defer chat.SetActions(nil, nil)
 	chat.SendText("hello")
 	if <-got != "hello" {

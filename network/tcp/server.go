@@ -152,10 +152,10 @@ func serverHandleIncoming(conn net.Conn, owner *callOwner, nameOf func(host stri
 	// Reply OK and keep the socket open (this is our P2P channel for future audio)
 	fmt.Fprint(conn, helloLine("OK", ourName(conf.HostnameOr("me"))))
 	pacer := newAdaptiveFilePacer()
-	installChatActions(conn, pacer)
-	defer chat.SetActions(nil, nil)
 	var incoming *incomingFile
-	defer abortIncoming(&incoming)
+	installChatActions(conn, pacer, &incoming, ctx.Done())
+	defer chat.SetActions(nil, nil)
+	defer endIncoming(&incoming)
 	notePeer(peer)
 	beginCallVideo(peer)
 	sendCard(conn, peer)

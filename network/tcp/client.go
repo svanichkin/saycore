@@ -143,10 +143,10 @@ func clientHandleIncoming(conn net.Conn, br *bufio.Reader, host string, port int
 	defer cancel()
 	defer conn.Close()
 	pacer := newAdaptiveFilePacer()
-	installChatActions(conn, pacer)
-	defer chat.SetActions(nil, nil)
 	var incoming *incomingFile
-	defer abortIncoming(&incoming)
+	installChatActions(conn, pacer, &incoming, sessionCtx.Done())
+	defer chat.SetActions(nil, nil)
+	defer endIncoming(&incoming)
 	notePeer(peer)
 	beginCallVideo(peer)
 	sendCard(conn, peer)

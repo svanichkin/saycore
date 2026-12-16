@@ -37,6 +37,10 @@ type File struct {
 // A file's states.
 const (
 	FileWaiting     = "waiting"     // not sent: another is being sent
+	FileAsking      = "asking"      // offered to the peer: its answer awaited (CancelSending)
+	FileOffered     = "offered"     // the peer offers it: our answer awaited (Answer, CancelReceiving)
+	FileDeclined    = "declined"    // not taken: by us, or by the peer (AtPeer)
+	FileCancelled   = "cancelled"   // stopped while it went: by us, or by the peer (AtPeer)
 	FileSending     = "sending"     // going to the peer
 	FileConfirming  = "confirming"  // gone, the peer has not said it is saved
 	FileSent        = "sent"        // saved there
@@ -73,7 +77,9 @@ func AddNote(kind string, args ...string) {
 	changed()
 }
 
-var state struct {
+var state chatState
+
+type chatState struct {
 	sync.RWMutex
 	messages []Message
 	// A file being sent and one being received each show their progress
@@ -82,6 +88,11 @@ var state struct {
 	receiving liveEntry
 	onText    func(string)
 	onFile    func(string)
+	// A file's answers (SetFileActions): ours to the one offered, and the
+	// one going either way stopped.
+	onAnswer    func(accept bool)
+	onCancelOut func()
+	onCancelIn  func()
 }
 
 // liveEntry is a chat entry updated in place: a file transfer's progress,
@@ -152,6 +163,7 @@ func SetActions(onText, onFile func(string)) {
 	if onText == nil {
 		state.sending = liveEntry{}
 		state.receiving = liveEntry{}
+		state.onAnswer, state.onCancelOut, state.onCancelIn = nil, nil, nil
 	}
 	state.Unlock()
 	watchMu.Lock()
@@ -163,6 +175,70 @@ func SetActions(onText, onFile func(string)) {
 	for _, f := range fs {
 		f(onText != nil)
 	}
+	changed()
+}
+
+// SetFileActions installs the call's answers to a file: ours to the one
+// the peer offers (accept or decline), and stopping the one we send or
+// the one we receive. SetActions(nil, nil) takes them away.
+func SetFileActions(answer func(accept bool), cancelOut, cancelIn func()) {
+	state.Lock()
+	state.onAnswer, state.onCancelOut, state.onCancelIn = answer, cancelOut, cancelIn
+	state.Unlock()
+}
+
+// Answer takes (accept) or declines the file the peer offers; false: none
+// is offered.
+func Answer(accept bool) bool {
+	state.RLock()
+	f, offered := state.onAnswer, state.receiving.active && state.liveStateLocked(&state.receiving) == FileOffered
+	state.RUnlock()
+	if f == nil || !offered {
+		return false
+	}
+	go f(accept)
+	return true
+}
+
+// CancelSending stops the file we offer or send; false: none goes.
+func CancelSending() bool {
+	state.RLock()
+	f, on := state.onCancelOut, state.sending.active
+	state.RUnlock()
+	if f == nil || !on {
+		return false
+	}
+	go f()
+	return true
+}
+
+// CancelReceiving stops the file coming (one offered: declined); false:
+// none comes.
+func CancelReceiving() bool {
+	state.RLock()
+	f, on := state.onCancelIn, state.receiving.active
+	state.RUnlock()
+	if f == nil || !on {
+		return false
+	}
+	go f()
+	return true
+}
+
+// liveStateLocked is the state e's entry shows ("": none yet).
+func (s *chatState) liveStateLocked(e *liveEntry) string {
+	if e.idx > 0 && e.idx <= len(s.messages) && s.messages[e.idx-1].File != nil {
+		return s.messages[e.idx-1].File.State
+	}
+	return ""
+}
+
+// Offered shows the file the peer offers, our answer awaited.
+func Offered(name string, total int64) {
+	state.Lock()
+	state.receiving = liveEntry{active: true}
+	setLiveLocked(&state.receiving, false, File{Name: name, State: FileOffered, Total: total})
+	state.Unlock()
 	changed()
 }
 

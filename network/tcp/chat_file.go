@@ -187,6 +187,8 @@ func (p *adaptiveFilePacer) waitAfterChunk(n int) {
 	}
 }
 
+// incomingFile is the file the peer offers (file nil: our answer awaited),
+// then the one coming (its part, tmp, being written).
 type incomingFile struct {
 	id       uint32
 	name     string
@@ -200,8 +202,13 @@ type incomingFile struct {
 // File transfer outcome reported by the receiver in a frameFileResult:
 // [id:4][status:1][utf-8 error message].
 const (
-	fileResultSaved  byte = 0
-	fileResultFailed byte = 1
+	fileResultSaved     byte = 0
+	fileResultFailed    byte = 1
+	fileResultDeclined  byte = 2 // the file offered is not taken
+	fileResultCancelled byte = 3 // the receiver stopped it while it came
+	// fileAccepted is no status sent: frameFileAccept, told to the sending
+	// goroutine as its results are.
+	fileAccepted byte = 0xff
 )
 
 // fileResultTimeout bounds how long the sender waits for the receiver to
@@ -212,11 +219,12 @@ var fileResultTimeout = 60 * time.Second
 var openFile = func(path string) (fs.File, error) { return os.Open(path) }
 
 type fileResult struct {
-	saved bool
-	msg   string
+	status byte
+	msg    string
 }
 
-// pendingFileResults routes receiver confirmations to the sending goroutine.
+// pendingFileResults routes the receiver's answers (taken, saved, failed,
+// declined, stopped) to the sending goroutine.
 var pendingFileResults sync.Map // uint32 transfer id → chan fileResult
 
 func encodeFileResult(id uint32, status byte, msg string) []byte {
@@ -230,26 +238,120 @@ func encodeFileResult(id uint32, status byte, msg string) []byte {
 	return out
 }
 
-func installChatActions(conn net.Conn, pacer *adaptiveFilePacer) {
+// incomingMu guards a call's incoming file: the control stream's frames
+// and the user's answers (accept, decline, stop) change it.
+var incomingMu sync.Mutex
+
+// sendCancel stops the file being offered or sent (nil: none): the user's
+// CancelSending closes it.
+var sendCancel struct {
+	sync.Mutex
+	ch chan struct{}
+}
+
+func setSendCancel(ch chan struct{}) {
+	sendCancel.Lock()
+	sendCancel.ch = ch
+	sendCancel.Unlock()
+}
+
+func cancelSending() {
+	sendCancel.Lock()
+	if ch := sendCancel.ch; ch != nil {
+		close(ch)
+		sendCancel.ch = nil
+	}
+	sendCancel.Unlock()
+}
+
+// installChatActions gives the call's chat its handlers: a message, a file
+// sent (waiting for the peer's answer until done: the call is over), our
+// answer to a file the peer offers, a file stopped either way.
+func installChatActions(conn net.Conn, pacer *adaptiveFilePacer, incoming **incomingFile, done <-chan struct{}) {
 	chat.SetActions(func(text string) {
 		if err := writeFrameSafe(conn, frameChat, []byte(text)); err != nil {
 			chat.AddNote(chat.NoteSendFailed, err.Error())
 			return
 		}
-	}, func(path string) { sendFile(conn, path, pacer) })
+	}, func(path string) { sendFile(conn, path, pacer, done) })
+	chat.SetFileActions(func(accept bool) {
+		if accept {
+			acceptIncoming(conn, incoming)
+		} else {
+			stopIncoming(conn, incoming)
+		}
+	}, cancelSending, func() { stopIncoming(conn, incoming) })
 }
 
-// handleChatFrame processes chat and file frames. conn is used to report the
-// outcome of an incoming file back to its sender.
-func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingFile) {
-	reply := func(id uint32, status byte, msg string) {
-		if conn == nil {
+// replyFile tells the sender of file id how it went here.
+func replyFile(conn net.Conn, id uint32, status byte, msg string) {
+	if conn == nil {
+		return
+	}
+	if err := writeFrameSafe(conn, frameFileResult, encodeFileResult(id, status, msg)); err != nil {
+		log.Printf("[file] result send failed: %v", err)
+	}
+}
+
+// acceptIncoming takes the file the peer offers: its part made in the
+// downloads, the sender told to send it (frameFileAccept).
+func acceptIncoming(conn net.Conn, incoming **incomingFile) {
+	incomingMu.Lock()
+	defer incomingMu.Unlock()
+	f := *incoming
+	if f == nil || f.file != nil {
+		return
+	}
+	fail := func(msg string) {
+		*incoming = nil
+		chat.FinishReceiving(chat.File{Name: f.name, State: chat.FileFailed, Reason: msg})
+		replyFile(conn, f.id, fileResultFailed, msg)
+	}
+	dir, err := downloadsDir()
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	// A unique name: transfer ids restart with every call, and a part
+	// left by an interrupted transfer must not block the next one.
+	part, err := os.CreateTemp(dir, "."+f.name+".*.part")
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	f.file, f.tmp, f.began = part, part.Name(), time.Now()
+	if conn != nil {
+		if err := writeFrameSafe(conn, frameFileAccept, binary.BigEndian.AppendUint32(nil, f.id)); err != nil {
+			closeIncoming(incoming)
+			chat.FinishReceiving(chat.File{Name: f.name, State: chat.FileFailed, Reason: err.Error()})
 			return
 		}
-		if err := writeFrameSafe(conn, frameFileResult, encodeFileResult(id, status, msg)); err != nil {
-			log.Printf("[file] result send failed: %v", err)
-		}
 	}
+	chat.Receiving(f.name, 0, f.total)
+}
+
+// stopIncoming declines the file the peer offers, or stops the one coming
+// (its part deleted); the sender is told.
+func stopIncoming(conn net.Conn, incoming **incomingFile) {
+	incomingMu.Lock()
+	defer incomingMu.Unlock()
+	f := *incoming
+	if f == nil {
+		return
+	}
+	status, state := fileResultDeclined, chat.FileDeclined
+	if f.file != nil {
+		status, state = fileResultCancelled, chat.FileCancelled
+	}
+	closeIncoming(incoming)
+	chat.FinishReceiving(chat.File{Name: f.name, State: state, Done: f.received, Total: f.total})
+	replyFile(conn, f.id, status, "")
+}
+
+// handleChatFrame processes chat and file frames. conn is used to answer
+// the sender of a file (taken, saved, failed, declined, stopped).
+func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingFile) {
+	reply := func(id uint32, status byte, msg string) { replyFile(conn, id, status, msg) }
 	fail := func(id uint32, name, msg string) {
 		chat.FinishReceiving(chat.File{Name: name, State: chat.FileFailed, Reason: msg})
 		reply(id, fileResultFailed, msg)
@@ -257,18 +359,27 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 	switch t {
 	case frameChat:
 		chat.Add(string(payload), false)
-	case frameFileResult:
+		return
+	case frameFileResult, frameFileAccept:
+		if t == frameFileAccept && len(payload) == 4 {
+			payload = append(payload, fileAccepted)
+		}
 		if len(payload) < 5 {
 			return
 		}
 		id := binary.BigEndian.Uint32(payload[:4])
 		if ch, ok := pendingFileResults.Load(id); ok {
 			select {
-			case ch.(chan fileResult) <- fileResult{saved: payload[4] == fileResultSaved, msg: string(payload[5:])}:
+			case ch.(chan fileResult) <- fileResult{status: payload[4], msg: string(payload[5:])}:
 			default:
 			}
 		}
-	case frameFileStart:
+		return
+	}
+	incomingMu.Lock()
+	defer incomingMu.Unlock()
+	switch t {
+	case frameFileStart: // an offer: our answer asked (acceptIncoming, stopIncoming)
 		if len(payload) < 14 {
 			return
 		}
@@ -284,22 +395,16 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 			reply(id, fileResultFailed, "invalid file name")
 			return
 		}
-		dir, err := downloadsDir()
-		if err != nil {
-			fail(id, name, err.Error())
-			return
-		}
-		// A unique name: transfer ids restart with every call, and a part
-		// left by an interrupted transfer must not block the next one.
-		f, err := os.CreateTemp(dir, "."+name+".*.part")
-		if err != nil {
-			fail(id, name, err.Error())
-			return
-		}
-		tmp := f.Name()
 		abortIncoming(incoming)
-		*incoming = &incomingFile{id: id, name: name, total: total, tmp: tmp, file: f, began: time.Now()}
-		chat.Receiving(name, 0, total)
+		*incoming = &incomingFile{id: id, name: name, total: total}
+		chat.Offered(name, total)
+	case frameFileCancel: // the sender stopped it
+		f := *incoming
+		if f == nil || len(payload) != 4 || binary.BigEndian.Uint32(payload) != f.id {
+			return
+		}
+		closeIncoming(incoming)
+		chat.FinishReceiving(chat.File{Name: f.name, State: chat.FileCancelled, Done: f.received, Total: f.total, AtPeer: true})
 	case frameFileChunk:
 		f := *incoming
 		if f == nil || f.file == nil || len(payload) < 12 || binary.BigEndian.Uint32(payload[:4]) != f.id {
@@ -320,7 +425,7 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 		}
 	case frameFileEnd:
 		f := *incoming
-		if f == nil || len(payload) != 4 || binary.BigEndian.Uint32(payload) != f.id {
+		if f == nil || f.file == nil || len(payload) != 4 || binary.BigEndian.Uint32(payload) != f.id {
 			return
 		}
 		*incoming = nil
@@ -345,8 +450,8 @@ func handleChatFrame(conn net.Conn, t byte, payload []byte, incoming **incomingF
 	}
 }
 
-// abortIncoming drops a file still being received (a new file replaced it,
-// or the call ended) and says so in its chat entry.
+// abortIncoming drops a file offered or still being received (a new file
+// replaced it, or the call ended) and says so in its chat entry.
 func abortIncoming(incoming **incomingFile) {
 	if *incoming == nil {
 		return
@@ -355,26 +460,38 @@ func abortIncoming(incoming **incomingFile) {
 	closeIncoming(incoming)
 }
 
+// endIncoming is abortIncoming as a call ends (the user's answers may be
+// at it).
+func endIncoming(incoming **incomingFile) {
+	incomingMu.Lock()
+	abortIncoming(incoming)
+	incomingMu.Unlock()
+}
+
 // closeIncoming deletes the partial file of an incoming transfer.
 func closeIncoming(incoming **incomingFile) {
 	if *incoming == nil {
 		return
 	}
-	_ = (*incoming).file.Close()
-	_ = os.Remove((*incoming).tmp)
+	if f := (*incoming).file; f != nil {
+		_ = f.Close()
+		_ = os.Remove((*incoming).tmp)
+	}
 	*incoming = nil
 }
 
-// sendFile streams path to the peer and reports a single chat entry once the
-// receiver confirms the file was saved (or reports why it was not).
-func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
-	pacer.beginFile()
-	defer pacer.endFile()
-
+// sendFile offers path to the peer and, once it takes it, streams it; a
+// single chat entry tells how it goes and how it ended: declined, stopped
+// by either side, saved (the receiver confirms) or why not. done: the
+// call is over (nothing more said).
+func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer, done <-chan struct{}) {
 	name := filepath.Base(path)
 	var size int64
 	fail := func(reason string, atPeer bool) {
 		chat.FinishSending(chat.File{Name: name, State: chat.FileFailed, Total: size, Reason: reason, AtPeer: atPeer})
+	}
+	finish := func(state string, atPeer bool, sent int64) {
+		chat.FinishSending(chat.File{Name: name, State: state, Done: sent, Total: size, AtPeer: atPeer})
 	}
 
 	f, err := openFile(path)
@@ -397,6 +514,15 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 	results := make(chan fileResult, 1)
 	pendingFileResults.Store(id, results)
 	defer pendingFileResults.Delete(id)
+	cancel := make(chan struct{})
+	setSendCancel(cancel)
+	defer setSendCancel(nil)
+	stop := func(sent int64) { // we stop it: the peer told
+		if err := writeFrameSafe(conn, frameFileCancel, binary.BigEndian.AppendUint32(nil, id)); err != nil {
+			log.Printf("[file] cancel send failed: %v", err)
+		}
+		finish(chat.FileCancelled, false, sent)
+	}
 
 	start := make([]byte, 14+len(name))
 	binary.BigEndian.PutUint32(start[:4], id)
@@ -407,22 +533,51 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 		fail(err.Error(), false)
 		return
 	}
-	chat.Sending(chat.File{Name: name, State: chat.FileSending, Total: size})
-	began := time.Now()
-	sentAll := func(state string) { // the final chat entry: size and time
-		chat.FinishSending(chat.File{Name: name, State: state, Done: size, Total: size, Took: time.Since(began)})
+
+	// Its answer, for as long as the call lasts.
+	chat.Sending(chat.File{Name: name, State: chat.FileAsking, Total: size})
+	select {
+	case res := <-results:
+		switch res.status {
+		case fileAccepted:
+		case fileResultDeclined, fileResultCancelled:
+			finish(chat.FileDeclined, true, 0)
+			return
+		default:
+			fail(res.msg, true)
+			return
+		}
+	case <-cancel:
+		stop(0)
+		return
+	case <-done:
+		return
 	}
 
+	pacer.beginFile()
+	defer pacer.endFile()
+	chat.Sending(chat.File{Name: name, State: chat.FileSending, Total: size})
+	began := time.Now()
 	buf := make([]byte, fileChunkBytes)
 	var sent int64
 	for {
-		// The receiver reports failures (e.g. a full disk) as soon as they happen.
+		// The receiver reports failures (e.g. a full disk) and its stop as
+		// soon as they happen; ours stops it too.
 		select {
 		case res := <-results:
-			if !res.saved {
+			switch res.status {
+			case fileResultCancelled:
+				finish(chat.FileCancelled, true, sent)
+				return
+			case fileResultFailed:
 				fail(res.msg, true)
 				return
 			}
+		case <-cancel:
+			stop(sent)
+			return
+		case <-done:
+			return
 		default:
 		}
 		n, readErr := f.Read(buf)
@@ -454,16 +609,29 @@ func sendFile(conn net.Conn, path string, pacer *adaptiveFilePacer) {
 		return
 	}
 
+	setSendCancel(nil)              // all of it gone: no stopping it now
+	sentAll := func(state string) { // the final chat entry: size and time
+		chat.FinishSending(chat.File{Name: name, State: state, Done: size, Total: size, Took: time.Since(began)})
+	}
 	chat.Sending(chat.File{Name: name, State: chat.FileConfirming, Done: sent, Total: size})
-	select {
-	case res := <-results:
-		if res.saved {
-			sentAll(chat.FileSent)
-		} else {
-			fail(res.msg, true)
+	for {
+		select {
+		case res := <-results:
+			switch res.status {
+			case fileResultSaved:
+				sentAll(chat.FileSent)
+			case fileResultCancelled:
+				finish(chat.FileCancelled, true, sent)
+			default:
+				fail(res.msg, true)
+			}
+			return
+		case <-done:
+			return
+		case <-time.After(fileResultTimeout):
+			sentAll(chat.FileUnconfirmed)
+			return
 		}
-	case <-time.After(fileResultTimeout):
-		sentAll(chat.FileUnconfirmed)
 	}
 }
 
