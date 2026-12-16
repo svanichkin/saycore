@@ -188,13 +188,13 @@ app through Play Billing; other methods are for other ways in.
 
 Voice is AMR-NB, as in every Say call:
 
-- 8 kHz mono, 20 ms frames (160 samples), mode 4.75 kbit/s;
+- 8 kHz mono, 20 ms frames (160 samples), mode 12.2 kbit/s;
 - RFC 4867 octet-aligned frames (a CMR byte and a ToC byte, then the speech
   bits), one frame per entry;
 - with DTX: in silence a SID frame now and then, and nothing in between.
 
 A service may send other modes (the caller's decoder reads any), but Say
-sends 4.75.
+sends 12.2 (before v0.5.21, 4.75).
 
 Datagrams (package `network/datagram`) start with a 2-byte header: the
 kind in the top bit (0 voice, 1 video) and a 15-bit **media index**, the

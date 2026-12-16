@@ -1,12 +1,14 @@
 package udp
 
 import (
+	"math"
 	"net"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/svanichkin/saycore/codec"
+	"github.com/svanichkin/saycore/core/callstate"
 	"github.com/svanichkin/saycore/device"
 	"github.com/svanichkin/saycore/mediactrl"
 )
@@ -109,4 +111,36 @@ func TestDecoderLoops(t *testing.T) {
 	close(vin)
 	wg.Wait()
 	close(stop)
+}
+
+// Voice riding in a video datagram counts in the voice's rate, not the
+// video's: each byte once.
+func TestReceiverRidingVoiceRates(t *testing.T) {
+	was := useVideo
+	useVideo = true
+	t.Cleanup(func() { useVideo = was })
+	pc, from := listenUDP(t), listenUDP(t)
+	defer from.Close()
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	startReceiver(&wg, pc, stop, nil, nil, func() *net.UDPAddr { return nil }, func(*net.UDPAddr) {})
+	frames := [][]byte{make([]byte, 33), make([]byte, 33)}
+	video := make([]byte, 600)
+	head := appendVideoHead(nil, 1, 7, frames)
+	rode := len(head) - videoSeqBytes - videoFlagsBytes
+	if _, err := from.WriteTo(datagramOf(mediaKindVideo, 9, append(head, video...)), pc.LocalAddr()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(stop)
+	pc.Close() // the read ends: the rates published
+	wg.Wait()
+	_, _, rxA, rxV := callstate.NetRateSnapshot()
+	if rxA <= 0 || rxV <= 0 {
+		t.Fatalf("rates: voice %.3f, video %.3f kB/s", rxA, rxV)
+	}
+	got, want := rxA/rxV, float64(rode)/float64(videoSeqBytes+videoFlagsBytes+len(video))
+	if math.Abs(got-want) > 1e-9 {
+		t.Fatalf("voice to video %.4f, want %.4f (%d bytes of voice)", got, want, rode)
+	}
 }

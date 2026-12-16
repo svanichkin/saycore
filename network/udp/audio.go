@@ -301,7 +301,8 @@ func audioCodecLabel(name string) string {
 }
 
 // initAudioCodec creates a mono 8 kHz speech codec. AMR-NB is fixed at its
-// lowest 4.75 kbit/s mode with DTX; Opus retains the current low-bandwidth setup.
+// best 12.2 kbit/s mode with DTX (every datagram's ~300 bytes of headers
+// over Yggdrasil dwarf the 4.75 mode's saving); Opus retains the current low-bandwidth setup.
 func initAudioCodec(name string) (audioEncoder, audioDecoder, int, error) {
 	if name == "g722" {
 		frameSamples := audioSampleRate * audioFrameMillis / 1000
@@ -311,7 +312,7 @@ func initAudioCodec(name string) (audioEncoder, audioDecoder, int, error) {
 	if name == "amrnb" {
 		// The settings are constants: they cannot fail (must).
 		enc := must(amrnb.NewEncoder(amrnb.EncoderConfig{
-			Mode:         amrnb.Mode0475,
+			Mode:         amrnb.Mode1220,
 			OctetAligned: true,
 			DTX:          true,
 		}))

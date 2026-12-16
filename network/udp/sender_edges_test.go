@@ -18,10 +18,12 @@ type errConn struct {
 	net.PacketConn
 	err    error
 	writes atomic.Int32
+	bytes  atomic.Uint64
 }
 
 func (c *errConn) WriteTo(p []byte, _ net.Addr) (int, error) {
 	c.writes.Add(1)
+	c.bytes.Add(uint64(len(p)))
 	if c.err != nil {
 		return 0, c.err
 	}

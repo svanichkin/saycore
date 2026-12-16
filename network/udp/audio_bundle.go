@@ -2,6 +2,7 @@ package udp
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/svanichkin/saycore/network/datagram"
@@ -82,8 +83,9 @@ func (b *audioBundler) takeFrames() (first uint16, frames [][]byte, ok bool) {
 // fills it and sends due bundles, and its video sender, which takes the
 // waiting frames along in its datagrams.
 type voiceMux struct {
-	mu sync.Mutex
-	b  audioBundler
+	mu     sync.Mutex
+	b      audioBundler
+	ridden atomic.Uint64 // bytes of voice that went in video datagrams, for the voice's rate
 }
 
 func (m *voiceMux) add(index uint16, frame []byte, now time.Time) [][]byte {
@@ -108,6 +110,14 @@ func (m *voiceMux) pendingDeadline() time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.b.pendingDeadline()
+}
+
+// rode notes n bytes of voice gone in a video datagram (its index, length
+// and bundle), counted in the voice's rate, not the video's.
+func (m *voiceMux) rode(n int) {
+	if m != nil && n > 0 {
+		m.ridden.Add(uint64(n))
+	}
 }
 
 // takeFrames hands the waiting frames to a video datagram.

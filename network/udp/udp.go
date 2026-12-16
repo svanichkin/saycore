@@ -820,6 +820,11 @@ func (t *videoTx) frame(frame device.CameraFrame) bool {
 		out := make([]byte, 0, mediaHeaderBytes+videoSeqBytes+videoFlagsBytes+p.size()+64)
 		out = append(out, header[:]...)
 		out = appendVideoHead(out, t.videoSeq, voiceFirst, voiceFrames)
+		// The voice riding along counts as the voice's, not the video's.
+		rode := 0
+		if len(voiceFrames) > 0 {
+			rode = len(out) - mediaHeaderBytes - videoSeqBytes - videoFlagsBytes
+		}
 		out = appendLayerHead(out, p.head)
 		out = append(out, p.frame...)
 		// within maxMediaDatagram: the bands are cut to fit it
@@ -838,8 +843,9 @@ func (t *videoTx) frame(frame device.CameraFrame) bool {
 			return false
 		}
 		t.sentPkts++
-		if n > mediaHeaderBytes {
-			t.sentBytes += uint64(n - mediaHeaderBytes) // exclude packed media header
+		if n > mediaHeaderBytes+rode {
+			t.sentBytes += uint64(n - mediaHeaderBytes - rode) // exclude packed media header
+			t.voice.rode(rode)
 		}
 	}
 	return true
@@ -1006,8 +1012,13 @@ func startReceiver(wg *sync.WaitGroup, pc net.PacketConn,
 				}
 				if len(voiceFrames) > 0 {
 					lastRxAudio, haveRxAudio = advanceMediaIndex(voiceFirst, int32(len(voiceFrames)-1)*audioFrameTicks), true
+					// The voice riding along counts as the voice's, not the
+					// video's: its index, length and bundle, as the sender
+					// counts it.
+					rode := uint64(len(payload) - videoSeqBytes - videoFlagsBytes - len(video))
+					rxVideoBytes -= rode
+					rxAudioBytes += rode
 					for k, frame := range voiceFrames {
-						rxAudioBytes += uint64(len(frame))
 						if netAudioIn != nil {
 							queueAudioFrame(netAudioIn, advanceMediaIndex(voiceFirst, int32(k)*audioFrameTicks), frame)
 						}

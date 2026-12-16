@@ -70,7 +70,8 @@ func startAudioSender(wg *sync.WaitGroup, pc net.PacketConn, stop func(),
 				return
 			case <-flushC: // what is due goes at the loop's top
 			case <-tick.C:
-				rate := float64(tx.bytes) / 1024 / time.Since(last).Seconds()
+				// with the voice that went in video datagrams
+				rate := float64(tx.bytes+voice.ridden.Swap(0)) / 1024 / time.Since(last).Seconds()
 				logs.LogV("[voice/udp] tx: %d pkts, %.2f kB/s, %d stale/full-queue drops", tx.count, rate, dropped.Swap(0))
 				callstate.UpdateTxAudioRate(rate)
 				tx.bytes, tx.count, last = 0, 0, time.Now()

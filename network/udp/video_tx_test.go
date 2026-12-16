@@ -221,3 +221,27 @@ func TestSessionEdgesOfStart(t *testing.T) {
 		t.Fatal("the hold of a large frame")
 	}
 }
+
+// Voice riding in our video datagrams counts in the voice's rate, not the
+// video's: each byte once.
+func TestVideoTxRidingVoiceRates(t *testing.T) {
+	smoothVideo(t)
+	onScreen(t, false)
+	mediactrl.SetVideoEnabled(true)
+	var stops atomic.Int32
+	conn := &errConn{}
+	tx := testVideoTx(conn, &stops, func() (int, int, bool, bool) { return 20, 10, true, false })
+	frame := make([]byte, 33)
+	tx.voice.add(100, frame, time.Now())
+	if !tx.frame(cameraFrame(80, 60)) || conn.writes.Load() == 0 {
+		t.Fatal("nothing sent")
+	}
+	whole := appendVideoHead(nil, 0, 100, [][]byte{frame})
+	rode := uint64(len(whole) - videoSeqBytes - videoFlagsBytes)
+	if got := tx.voice.ridden.Load(); got != rode {
+		t.Fatalf("voice counted %d bytes, want %d", got, rode)
+	}
+	if past := conn.bytes.Load() - uint64(conn.writes.Load())*mediaHeaderBytes; past != tx.sentBytes+rode {
+		t.Fatalf("sent %d bytes past the headers; counted video %d + voice %d", past, tx.sentBytes, rode)
+	}
+}
