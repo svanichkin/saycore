@@ -80,6 +80,7 @@ func New(configPath, contactsDir, self, kind string, port int, changed func()) *
 	if self != "" {
 		a.store.SetSelf(self)
 	}
+	a.listenCalls()
 	return a
 }
 

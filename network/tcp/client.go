@@ -33,6 +33,7 @@ func StartSignalClientTCP(ctx context.Context, localName string, peerAddr string
 		return nil, nil, nil, fmt.Errorf("tcp dialer is nil")
 	}
 	log.Printf("[p2p] dialing %s", prettyAddr(peerAddr, port))
+	dialled := time.Now()
 	conn, err := dial(peerAddr, port)
 	if err != nil {
 		return nil, nil, nil, err
@@ -114,9 +115,13 @@ func StartSignalClientTCP(ctx context.Context, localName string, peerAddr string
 	// Start client-side session handler in its own goroutine.
 	ended := make(chan struct{})
 	var bye atomic.Bool
+	taken := time.Now()
 	go func() {
 		defer close(ended)
 		defer release()
+		defer func() { // the call in the history once it is over
+			logCall(CallRecord{Host: strings.Trim(peerAddr, "[]"), Answered: true, At: dialled, Duration: time.Since(taken)})
+		}()
 		// The call begins (SetCallLinks); over after the media.
 		defer beginCallLinks(strings.Trim(peerAddr, "[]"))()
 		clientHandleIncoming(fc, br, peerAddr, port, peer, termSync, mediaFactory, &bye)

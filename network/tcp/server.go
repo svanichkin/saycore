@@ -121,9 +121,11 @@ func serverHandleIncoming(conn net.Conn, owner *callOwner, nameOf func(host stri
 	}
 
 	// Only one call may own the shared UDP socket, devices and UI at a time.
+	rang := time.Now()
 	release, ok := owner.acquire(strings.Trim(hostOnly, "[]"), conn)
 	if !ok {
 		log.Printf("[p2p] rejected call from %s (%s): busy", friendLabel, hostOnly)
+		logCall(CallRecord{Host: strings.Trim(hostOnly, "[]"), Incoming: true, At: rang})
 		_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 		fmt.Fprintf(conn, "%s %s\n", busyReply, ourName(conf.HostnameOr("me")))
 		return
@@ -140,6 +142,7 @@ func serverHandleIncoming(conn net.Conn, owner *callOwner, nameOf func(host stri
 		}
 		if !yes {
 			log.Printf("[p2p] call from %s (%s) not answered", friendLabel, hostOnly)
+			logCall(CallRecord{Host: strings.Trim(hostOnly, "[]"), Incoming: true, At: rang})
 			_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 			fmt.Fprint(conn, helloLine(declinedReply, ourName(conf.HostnameOr("me"))))
 			return
@@ -151,6 +154,10 @@ func serverHandleIncoming(conn net.Conn, owner *callOwner, nameOf func(host stri
 	defer beginCallLinks(strings.Trim(hostOnly, "[]"))()
 	// Reply OK and keep the socket open (this is our P2P channel for future audio)
 	fmt.Fprint(conn, helloLine("OK", ourName(conf.HostnameOr("me"))))
+	taken := time.Now()
+	defer func() { // the call in the history once it is over
+		logCall(CallRecord{Host: strings.Trim(hostOnly, "[]"), Incoming: true, Answered: true, At: rang, Duration: time.Since(taken)})
+	}()
 	pacer := newAdaptiveFilePacer()
 	var incoming *incomingFile
 	installChatActions(conn, pacer, &incoming, ctx.Done())

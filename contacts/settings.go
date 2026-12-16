@@ -16,6 +16,9 @@ import (
 type Settings struct {
 	Dir    string `json:"dir,omitempty"`    // the folder of cards
 	Source string `json:"source,omitempty"` // "os": the system's address book, not the folder
+	// History is the folder of the history of calls when another than
+	// history in the folder of cards was chosen (history.go).
+	History string `json:"history,omitempty"`
 	// Me is our card in the system's book when it is not the one the
 	// system has as ours (in a folder, the file marked "me" is).
 	Me string `json:"me,omitempty"`

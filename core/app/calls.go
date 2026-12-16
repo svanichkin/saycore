@@ -120,7 +120,7 @@ func (a *App) Call(d contacts.Device, w Way) {
 		inGhost := a.Ghost(d.Host)
 		a.Place(d, func(ctx context.Context, d contacts.Device) error {
 			defer dialWay(w, inGhost)()
-			return dial(ctx, []contacts.Device{d})
+			return a.dialNoted(ctx, dial, []contacts.Device{d})
 		})
 	}
 }
@@ -153,8 +153,20 @@ func (a *App) CallPerson(uid string, w Way) {
 	inGhost := a.PersonGhost(uid)
 	a.Place(ds[0], func(ctx context.Context, _ contacts.Device) error {
 		defer dialWay(w, inGhost)()
-		return dial(ctx, ds)
+		return a.dialNoted(ctx, dial, ds)
 	})
+}
+
+// dialNoted calls ds with dial; not taken (nobody answered, busy, given
+// up, not reached), the call goes into the history for each of them (one
+// taken goes there from network/tcp, the device that took it).
+func (a *App) dialNoted(ctx context.Context, dial func(ctx context.Context, ds []contacts.Device) error, ds []contacts.Device) error {
+	at := time.Now()
+	err := dial(ctx, ds)
+	if err != nil {
+		a.notTaken(ds, at)
+	}
+	return err
 }
 
 // Callable are the person's devices a call goes to: not this device, nor
