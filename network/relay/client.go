@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/svanichkin/keyvault/cosign"
+
+	"github.com/svanichkin/sayproto/work"
 )
 
 const built = true // the talking is in this build
@@ -40,7 +42,7 @@ func ask(ctx context.Context, dial DialFunc, self string, m message) (message, e
 		return message{}, ErrUnavailable
 	}
 	if m.Op == "which" || m.Op == "wake" {
-		m.Minute, m.Nonce = makeWork(self, m.Op, time.Now())
+		m.Minute, m.Nonce = work.Find(self, m.Op, time.Now(), work.Bits) // the relay's work (sayproto)
 	}
 	c, err := dial(host, port)
 	if err != nil {

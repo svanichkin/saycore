@@ -36,6 +36,7 @@ require (
 	github.com/hjson/hjson-go/v4 v4.7.1 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/quic-go/quic-go v0.66.0 // indirect
+	github.com/svanichkin/sayproto v0.1.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	golang.org/x/exp v0.0.0-20261210151726-b1bff2ab1152 // indirect

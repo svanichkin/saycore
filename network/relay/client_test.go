@@ -22,6 +22,8 @@ import (
 	"github.com/svanichkin/keyvault/cosign"
 	"github.com/svanichkin/keyvault/ecdsa2p"
 	"github.com/svanichkin/keyvault/rsa2p"
+
+	"github.com/svanichkin/sayproto/work"
 )
 
 // parties are the relay's and Say's parts of push keys made for the test
@@ -96,7 +98,8 @@ func TestAsk(t *testing.T) {
 	ctx := context.Background()
 	var got message
 	addrs, err := Which(ctx, relayDoing(&got, answer(`{"op":"ok","addrs":["201::1"]}`)), "200::1", []string{"201::1", "201::2"})
-	if err != nil || len(addrs) != 1 || got.Op != "which" || got.Minute == 0 {
+	if err != nil || len(addrs) != 1 || got.Op != "which" ||
+		!work.Check("200::1", "which", got.Minute, got.Nonce, time.Now(), work.Bits) { // as the relay checks it
 		t.Fatalf("which: %v %v %+v", addrs, err, got)
 	}
 	if addrs, err := Which(ctx, nil, "200::1", nil); addrs != nil || err != nil {
@@ -195,8 +198,5 @@ func TestWhereAndWork(t *testing.T) {
 	t.Setenv("SAY_RELAY", "[200:1::1]:x")
 	if h, p := where(); h != "[200:1::1]:x" || p != defaultPort {
 		t.Fatal(h, p)
-	}
-	if zeroBits([32]byte{}) != 256 {
-		t.Fatal("all zero")
 	}
 }
