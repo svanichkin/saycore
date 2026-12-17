@@ -17,6 +17,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/bits"
+	"math/rand/v2"
 	"net"
 	"os"
 	"strconv"
@@ -132,10 +133,12 @@ func zeroBits(h [32]byte) int {
 	return z
 }
 
-// makeWork finds the work for op by caller (our address) now.
+// makeWork finds the work for op by caller (our address) now. The search
+// starts at a random number: the relay takes each work once, and two asks
+// of a minute (two devices woken, a second call) need two.
 func makeWork(caller, op string, now time.Time) (int64, uint64) {
 	m := now.Unix() / 60
-	for n := uint64(0); ; n++ {
+	for n := rand.Uint64(); ; n++ {
 		if zeroBits(workHash(caller, op, m, n)) >= workBits {
 			return m, n
 		}

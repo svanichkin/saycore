@@ -10,7 +10,7 @@ require (
 	github.com/gotranspile/g722 v0.0.0-20240123003956-384a1bb16a19
 	github.com/svanichkin/babe v0.5.3
 	github.com/svanichkin/gocam v0.6.3
-	github.com/svanichkin/keyvault v0.1.0
+	github.com/svanichkin/keyvault v0.2.0
 	github.com/svanichkin/ygg v0.7.3
 	github.com/thesyncim/gopus v0.2.2
 	github.com/yggdrasil-network/yggdrasil-go v0.5.15

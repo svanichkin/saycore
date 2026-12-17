@@ -20,6 +20,10 @@ func TestMakeWork(t *testing.T) {
 	if m != now.Unix()/60 || zeroBits(workHash("200:1::1", "which", m, n)) < workBits {
 		t.Fatal("no work", m, n)
 	}
+	// The relay takes each work once: two asks of a minute, two works.
+	if _, n2 := makeWork("200:1::1", "which", now); n2 == n {
+		t.Fatal("the same work twice")
+	}
 }
 
 func TestWhere(t *testing.T) {
