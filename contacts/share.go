@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -357,20 +359,55 @@ func (s *Store) Reject(pd *Pending) {
 	s.publishLocked()
 }
 
-// SameName are the cards in the book with the pending card's name (first
-// and last, and middle where both have one): where it may be added.
+// SameName are the cards in the book with the pending card's name: where
+// it may be added. Names are words, in any order, any case, ё as е, from
+// the name's parts or, without them, the whole name (a card with FN alone,
+// or all of it in the first name's field); one side may have one word more
+// (a middle name), two different are two people.
 func (sn *Snapshot) SameName(p *Person) []*Person {
-	var out []*Person
-	key := func(q *Person) string {
-		return strings.ToLower(strings.TrimSpace(q.Given) + " " + strings.TrimSpace(q.Family))
-	}
-	if strings.TrimSpace(key(p)) == "" {
+	want := nameWords(p)
+	if len(want) == 0 {
 		return nil
 	}
+	var out []*Person
 	for _, q := range sn.All {
-		if key(q) == key(p) && (q.Middle == "" || p.Middle == "" || strings.EqualFold(q.Middle, p.Middle)) {
+		if sameWords(want, nameWords(q)) {
 			out = append(out, q)
 		}
 	}
 	return out
+}
+
+// nameWords are a person's name's words, lower case, ё as е, sorted.
+func nameWords(p *Person) []string {
+	name := joinName(p.Given, p.Middle, p.Family)
+	if name == "" {
+		name = p.Name()
+	}
+	w := strings.Fields(strings.ReplaceAll(strings.ToLower(name), "ё", "е"))
+	sort.Strings(w)
+	return w
+}
+
+// sameWords: the same words, or the longer one word more, both of two
+// words at least (a middle name on one side only).
+func sameWords(a, b []string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	switch {
+	case len(a) == len(b):
+		return slices.Equal(a, b)
+	case len(b) != len(a)+1 || len(a) < 2:
+		return false
+	}
+	extra := 0
+	for i, j := 0, 0; j < len(b); j++ {
+		if i < len(a) && a[i] == b[j] {
+			i++
+		} else if extra++; extra > 1 {
+			return false
+		}
+	}
+	return true
 }

@@ -175,3 +175,44 @@ func TestMyCardMadeAtStart(t *testing.T) {
 		t.Fatalf("after a second start: %d cards, ours %v", n, s2.Snapshot().Me)
 	}
 }
+
+// The same name however the card holds it: the parts, FN alone, all of it
+// in the first name, another order, another case, ё; a middle name on one
+// side only is the same person, two different middle names two.
+func TestSameNameWords(t *testing.T) {
+	sn := &Snapshot{All: []*Person{
+		{UID: "parts", Given: "Евгений", Family: "Денисюк"},
+		{UID: "given", Given: "евгений денисюк"},
+		{UID: "middle", Given: "Евгений", Middle: "Петрович", Family: "Денисюк"},
+		{UID: "other", Given: "Евгений", Family: "Петров"},
+		{UID: "alone", Given: "Евгений"},
+	}}
+	uids := func(p *Person) string {
+		var out []string
+		for _, q := range sn.SameName(p) {
+			out = append(out, q.UID)
+		}
+		return strings.Join(out, " ")
+	}
+	for _, c := range []struct {
+		p    *Person
+		want string
+	}{
+		{&Person{Given: "Евгений", Family: "Денисюк"}, "parts given middle"},
+		{&Person{fn: "Евгений Денисюк"}, "parts given middle"},
+		{&Person{Given: "Денисюк", Family: "Евгений"}, "parts given middle"},
+		{&Person{fn: "ЕВГЕНИЙ ДЕНИСЮК"}, "parts given middle"},
+		{&Person{Given: "Евгений", Middle: "Иванович", Family: "Денисюк"}, "parts given"},
+		{&Person{Given: "Евгений"}, "alone"},
+		{&Person{Given: "Пётр", Family: "Денисюк"}, ""},
+		{&Person{}, ""},
+	} {
+		if got := uids(c.p); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.p, got, c.want)
+		}
+	}
+	ye := &Snapshot{All: []*Person{{UID: "e", Given: "Петр", Family: "Семенов"}}}
+	if len(ye.SameName(&Person{fn: "Пётр Семёнов"})) != 1 {
+		t.Error("ё is е")
+	}
+}
