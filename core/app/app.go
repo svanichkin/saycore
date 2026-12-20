@@ -32,10 +32,11 @@ type App struct {
 	online map[string]bool // the devices whose Say answered last time, by host (presence.go)
 	asked  map[string]bool // the devices asked last time
 	// phones are the devices the relay wakes (presence.go): there, if
-	// asleep, as the ones that answer; phonesKnown the ones it was asked
-	// about (once each); phonesAt when it was asked without an answer.
+	// asleep, as the ones that answer; phonesKnown when it answered about
+	// each (asked again phonesAgain later); phonesAt when it was asked
+	// without an answer.
 	phones      map[string]bool
-	phonesKnown map[string]bool
+	phonesKnown map[string]time.Time
 	// phonesTried: the relay was asked about them, whether it answered or
 	// not; phonesAsking: it is being asked now.
 	phonesTried  map[string]bool

@@ -20,9 +20,11 @@ import (
 // while no call is on; the people with one that answers have a green dot
 // in the list, and so have their devices to call; each as soon as it
 // answers. A mesh peer cannot tell us it came up, so asking is the only way
-// to know. Phones asleep do not answer: the relay, asked once about each
-// device, tells which it wakes, and those are green for good (a call wakes
-// them first), at the next start at once, while the relay answers. Red is
+// to know. Phones asleep do not answer: the relay, asked about each device
+// at Say's start and again every phonesAgain, tells which it wakes, and
+// those are green (a call wakes them first), at the next start at once,
+// while the relay answers; one it no longer wakes (a phone's address
+// changed) is not. Red is
 // one asked that did not answer and is no such phone, or any while we are
 // off the network ourselves (diag.go); until that is known it is grey, and
 // may be called.
@@ -43,6 +45,9 @@ const (
 	// have no route to it yet, and a call then must know).
 	phonesRetry   = 15 * time.Second
 	phonesTimeout = 20 * time.Second
+	// phonesAgain: what the relay answered about a device is asked again
+	// this much later, Say running on (a phone's registration gone).
+	phonesAgain = time.Hour
 	// wakeAsk bounds asking the relay as a call to an unknown device begins.
 	wakeAsk = 8 * time.Second
 )
@@ -166,7 +171,7 @@ func (a *App) askPhones(self string, devs []contacts.Device) {
 	dial := a.relayDial
 	var hosts []string
 	for _, d := range devs {
-		if !a.phonesKnown[d.Host] {
+		if !a.phoneKnownLocked(d.Host) {
 			hosts = append(hosts, d.Host)
 		}
 	}
@@ -291,7 +296,7 @@ func (a *App) ToWake(ctx context.Context, ds []contacts.Device) []bool {
 		case a.phones[h]: // seen there or not: a phone in the background is still seen a while, asleep
 			wake[i] = true
 		case a.online[h]:
-		case a.phonesKnown[h] || dial == nil:
+		case a.phoneKnownLocked(h) || dial == nil:
 			wake[i] = a.phones[h]
 		default:
 			ask = append(ask, h)
@@ -328,6 +333,12 @@ func (a *App) ToWake(ctx context.Context, ds []contacts.Device) []bool {
 	return wake
 }
 
+// phoneKnownLocked: the relay answered about host less than phonesAgain ago.
+func (a *App) phoneKnownLocked(host string) bool {
+	at, ok := a.phonesKnown[host]
+	return ok && time.Since(at) < phonesAgain
+}
+
 // notePhones keeps what the relay answered: true for a phone it wakes; for
 // the next start too.
 func (a *App) notePhones(ph map[string]bool) (changed bool) {
@@ -336,9 +347,9 @@ func (a *App) notePhones(ph map[string]bool) (changed bool) {
 	defer a.mu.Unlock()
 	for h, phone := range ph {
 		if a.phonesKnown == nil {
-			a.phonesKnown = map[string]bool{}
+			a.phonesKnown = map[string]time.Time{}
 		}
-		a.phonesKnown[h] = true
+		a.phonesKnown[h] = time.Now()
 		if phone {
 			if a.phones == nil {
 				a.phones = map[string]bool{}

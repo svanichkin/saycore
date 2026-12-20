@@ -224,6 +224,36 @@ func TestAskPhones(t *testing.T) {
 	}
 }
 
+// What the relay told is asked again an hour later, Say running on: a
+// phone it no longer wakes (its address changed) is green no more.
+func TestAskPhonesAgain(t *testing.T) {
+	a := twoPeople(t)
+	wakes := []string{"201::1"}
+	fakeWhich(t, func(_ context.Context, dial relay.DialFunc, _ string, addrs []string) ([]string, error) {
+		dial("relay", 1)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return wakes, nil
+	})
+	a.SetRelayDial(func(string, int) (net.Conn, error) { return nil, nil })
+	a.AskPresence(func(string, int) bool { return false })
+	eventually(t, "Bob a phone", func() bool { return inList(t, a, "BOB").Online })
+	a.mu.Lock()
+	wakes = nil
+	a.mu.Unlock()
+	a.AskPresence(func(string, int) bool { return false })
+	if !inList(t, a, "BOB").Online {
+		t.Fatal("asked again within the hour")
+	}
+	a.mu.Lock()
+	for h := range a.phonesKnown {
+		a.phonesKnown[h] = time.Now().Add(-phonesAgain)
+	}
+	a.mu.Unlock()
+	a.AskPresence(func(string, int) bool { return false })
+	eventually(t, "Bob no phone now", func() bool { return inList(t, a, "BOB").Offline })
+}
+
 // A call: the devices the relay was not asked about are asked now.
 func TestToWakeAsks(t *testing.T) {
 	devs := []contacts.Device{{Host: "201::1"}, {Host: "201::2"}, {Host: "201::3"}}
