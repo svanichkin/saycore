@@ -33,6 +33,55 @@ type Pending struct {
 // to confirm all the same.
 func (s *Store) MyCard() []byte { return s.myCard(false) }
 
+// CallCard is the most a card sent in a call may be (tcp's frame).
+const CallCard = 32 << 10
+
+// MyCardFor is our card as sent in a call to host: with our picture
+// where it goes to anyone (PhotoTo) or host is a person in the book, and
+// it fits a call's frame; else without.
+func (s *Store) MyCardFor(host string) []byte {
+	s.mu.Lock()
+	known, _ := s.book.ByHost(host)
+	to := s.settings.PhotoTo
+	s.mu.Unlock()
+	if to == PhotoAll || known != nil && known.UID != s.Snapshot().meUID() {
+		if c := s.myCard(true); len(c) <= CallCard {
+			return c
+		}
+	}
+	return s.myCard(false)
+}
+
+// meUID is our card's UID ("": none).
+func (sn *Snapshot) meUID() string {
+	if sn.Me == nil {
+		return ""
+	}
+	return sn.Me.UID
+}
+
+// Welcome marks the first start's steps done: Say's menu opens; with no
+// card of ours in a folder, one is made as before them.
+func (s *Store) Welcome() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.Welcomed = true
+	err := s.settings.Save()
+	s.ensureLocked()
+	s.publishLocked()
+	return err
+}
+
+// SetPhotoTo keeps who gets our picture in a call (PhotoAll, PhotoContacts).
+func (s *Store) SetPhotoTo(to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.PhotoTo = to
+	err := s.settings.Save()
+	s.publishLocked()
+	return err
+}
+
 // ShareCard is our own card as given away (Share: AirDrop, Messages): the
 // names, the nickname, the picture and the Say addresses, nothing else of
 // the book's card (no phones, no emails).

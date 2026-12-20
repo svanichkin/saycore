@@ -65,9 +65,9 @@ func TestCallOwnerEdges(t *testing.T) {
 func TestCardEdges(t *testing.T) {
 	t.Cleanup(func() { SetCards(nil, nil) })
 	a, b := net.Pipe()
-	SetCards(func() []byte { return nil }, nil)
+	SetCards(func(string) []byte { return nil }, nil)
 	sendCard(a, PeerInfo{}) // none
-	SetCards(func() []byte { return []byte("CARD") }, func(string, []byte) { t.Fatal("a card too big taken") })
+	SetCards(func(string) []byte { return []byte("CARD") }, func(string, []byte) { t.Fatal("a card too big taken") })
 	b.Close()
 	sendCard(a, PeerInfo{}) // the line broken
 	receiveCard("x", make([]byte, maxCard+1))

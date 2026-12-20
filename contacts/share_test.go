@@ -1,6 +1,7 @@
 package contacts
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ func testStore(t *testing.T, cards map[string]string, self string) *Store {
 	}
 	s := NewStore(filepath.Join(t.TempDir(), "c-contacts.json"), dir, "laptop", 7777, nil)
 	s.SetSelf(self)
+	s.Welcome() // the first start's steps done: our card made as before them
 	return s
 }
 
@@ -159,17 +161,25 @@ func TestMyCardWithoutOne(t *testing.T) {
 	}
 }
 
-// A folder without a card of ours gets one at start: the computer's name,
-// this device on it, marked ours.
+// A folder without a card of ours: none made before the first start's
+// steps (they choose it); after them, one is: the computer's name, this
+// device on it, marked ours.
 func TestMyCardMadeAtStart(t *testing.T) {
 	dir := t.TempDir()
-	s := NewStore(filepath.Join(t.TempDir(), "s.json"), dir, "laptop", 7001, nil)
+	conf := filepath.Join(t.TempDir(), "s.json")
+	s := NewStore(conf, dir, "laptop", 7001, nil)
 	s.SetSelf("200::9")
+	if sn := s.Snapshot(); sn.Me != nil || sn.Welcomed {
+		t.Fatalf("before the steps: ours %+v, welcomed %v", sn.Me, sn.Welcomed)
+	}
+	if err := s.Welcome(); err != nil {
+		t.Fatal(err)
+	}
 	me := s.Snapshot().Me
-	if me == nil || me.Nick != hostName() || !me.Has("200::9") {
+	if me == nil || me.Nick != hostName() || !me.Has("200::9") || !s.Snapshot().Welcomed {
 		t.Fatalf("our card: %+v", me)
 	}
-	s2 := NewStore(filepath.Join(t.TempDir(), "s.json"), dir, "laptop", 7001, nil) // a second start: kept, not made again
+	s2 := NewStore(conf, dir, "laptop", 7001, nil) // a second start: kept, not made again
 	s2.SetSelf("200::9")
 	if n := len(s2.Snapshot().All); n != 1 || s2.Snapshot().Me == nil {
 		t.Fatalf("after a second start: %d cards, ours %v", n, s2.Snapshot().Me)
@@ -214,5 +224,61 @@ func TestSameNameWords(t *testing.T) {
 	ye := &Snapshot{All: []*Person{{UID: "e", Given: "Петр", Family: "Семенов"}}}
 	if len(ye.SameName(&Person{fn: "Пётр Семёнов"})) != 1 {
 		t.Error("ё is е")
+	}
+}
+
+// Say run before with a card of ours (a settings file there): the first
+// start's steps are taken as done; a first start with a card of ours
+// already in the folder is not.
+func TestWelcomedBefore(t *testing.T) {
+	dir := t.TempDir()
+	fresh := NewStore(filepath.Join(t.TempDir(), "s.json"), dir, "laptop", 7001, nil)
+	fresh.SetSelf("200::9")
+	if _, err := fresh.CreateMe("", func(p *Person) { p.Given = "Me" }); err != nil {
+		t.Fatal(err)
+	}
+	if sn := fresh.Snapshot(); sn.Me == nil || sn.Welcomed {
+		t.Fatalf("a first start: ours %v, welcomed %v", sn.Me, sn.Welcomed)
+	}
+	conf := filepath.Join(t.TempDir(), "s.json")
+	os.WriteFile(conf, []byte("{}"), 0o600)
+	old := NewStore(conf, dir, "laptop", 7001, nil)
+	old.SetSelf("200::9")
+	if sn := old.Snapshot(); sn.Me == nil || !sn.Welcomed {
+		t.Fatalf("run before: ours %v, welcomed %v", sn.Me, sn.Welcomed)
+	}
+	if st, _ := LoadSettings(conf); !st.Welcomed {
+		t.Fatal("not kept")
+	}
+}
+
+// Our picture in a call: to anyone by default; to the people in the book
+// only, once so chosen; without it where the card would not fit a frame.
+func TestMyCardForPhoto(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "bob.vcf"), []byte("BEGIN:VCARD\nVERSION:3.0\nUID:BOB\nFN:Bob\nitem1.URL:say:[201::1]\nEND:VCARD\n"), 0o644)
+	s := NewStore(filepath.Join(t.TempDir(), "s.json"), dir, "laptop", 7001, nil)
+	s.SetSelf("200::9")
+	uid, err := s.CreateMe("", func(p *Person) { p.Given = "Me"; p.SetPhoto([]byte{1, 2, 3}) })
+	if err != nil || uid == "" {
+		t.Fatal(err)
+	}
+	has := func(host string) bool { return strings.Contains(string(s.MyCardFor(host)), "PHOTO") }
+	if !has("201::1") || !has("209::9") {
+		t.Fatal("anyone: no picture")
+	}
+	if err := s.SetPhotoTo(PhotoContacts); err != nil || s.Snapshot().PhotoTo != PhotoContacts {
+		t.Fatal(err)
+	}
+	if !has("201::1") || has("209::9") || has("200::9") {
+		t.Fatal("the book's people only: wrong")
+	}
+	s.SetPhotoTo(PhotoAll)
+	s.mu.Lock()
+	s.updateLocked(uid, func(p *Person) { p.SetPhoto(make([]byte, CallCard)) })
+	s.readLocked()
+	s.mu.Unlock()
+	if has("201::1") || len(s.MyCardFor("201::1")) == 0 {
+		t.Fatal("a card too big for a call sent with its picture")
 	}
 }

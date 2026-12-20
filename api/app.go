@@ -85,7 +85,7 @@ func appOnline() {
 	if relay.There() {
 		a.SetRelayDial(t.DialTCP)
 	}
-	tcp.SetCards(a.Store().MyCard, a.TakeCard)
+	tcp.SetCards(a.Store().MyCardFor, a.TakeCard)
 	go watchNetwork(ctx, a, t)
 	go func() {
 		// Asked once the node has found the network: before, every

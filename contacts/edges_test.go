@@ -470,6 +470,7 @@ func TestStoreFailures(t *testing.T) {
 	later := filepath.Join(t.TempDir(), "later")
 	ls := NewStore(filepath.Join(t.TempDir(), "c.json"), later, "laptop", 7777, nil)
 	ls.SetSelf("200::1")
+	ls.Welcome()
 	if ls.Snapshot().Me == nil || ls.unwatch == nil {
 		t.Fatal("the folder made and followed")
 	}

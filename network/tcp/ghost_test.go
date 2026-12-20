@@ -27,7 +27,7 @@ func TestGhostHandshake(t *testing.T) {
 	}
 
 	sent := false
-	SetCards(func() []byte { sent = true; return []byte("BEGIN:VCARD\nEND:VCARD\n") }, nil)
+	SetCards(func(string) []byte { sent = true; return []byte("BEGIN:VCARD\nEND:VCARD\n") }, nil)
 	defer SetCards(nil, nil)
 	a, b := net.Pipe()
 	defer a.Close()

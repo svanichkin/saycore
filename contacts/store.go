@@ -65,6 +65,10 @@ type Snapshot struct {
 	// NeedAccess: the default is the system's book, its access not asked
 	// for yet (AskAccess, when the contacts are first opened).
 	Chosen, NeedAccess bool
+	// Welcomed: the first start's steps are done (Settings.Welcomed).
+	Welcomed bool
+	// PhotoTo: who gets our picture in a call (PhotoAll, PhotoContacts).
+	PhotoTo string
 }
 
 // NewStore opens the address book the settings at path name (dir, if set,
@@ -130,7 +134,17 @@ func (s *Store) meLocked() string {
 // with this Say's address, which Say put there, is marked again; with no
 // such card either, one is made (the computer's name, this device).
 func (s *Store) ensureLocked() {
-	if s.sourceLocked() != "os" && s.book.Me == "" && s.self != "" && s.ready {
+	// Say ran before with a card of ours: its first start's steps are
+	// not shown (they came with this version).
+	if !s.settings.Welcomed && s.settings.existed && s.ready && s.meLocked() != "" {
+		s.settings.Welcomed = true
+		if err := s.settings.Save(); err != nil {
+			log.Printf("[contacts] settings: %v", err)
+		}
+		s.publishLocked()
+	}
+	// Before the first start's steps no card is made: they choose it.
+	if s.sourceLocked() != "os" && s.book.Me == "" && s.self != "" && s.ready && s.settings.Welcomed {
 		var ours []*Person
 		for _, p := range s.book.All {
 			if p.Has(s.self) {
@@ -183,6 +197,7 @@ func (s *Store) publishLocked() {
 		Chosen: s.settings.Source != "" || s.settings.Dir != "", NeedAccess: s.needAccessLocked(),
 		Last: s.settings.Last, LastHost: map[string]string{},
 		Self: s.self, Port: s.port, Kind: s.kind,
+		Welcomed: s.settings.Welcomed, PhotoTo: s.settings.PhotoTo,
 		All:     append([]*Person(nil), s.book.All...),
 		Pending: s.pending,
 	}

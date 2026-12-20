@@ -13,7 +13,7 @@ import (
 // from the peer goes to the book's handler with the address it came from.
 func TestCardsExchanged(t *testing.T) {
 	got := make(chan string, 1)
-	SetCards(func() []byte { return []byte("CARD-OF-SERVER") }, func(host string, card []byte) { got <- host + "|" + string(card) })
+	SetCards(func(string) []byte { return []byte("CARD-OF-SERVER") }, func(host string, card []byte) { got <- host + "|" + string(card) })
 	defer SetCards(nil, nil)
 	SetLocalInfo("v2.0.0", "amrnb")
 	defer SetLocalInfo("", "")

@@ -16,12 +16,12 @@ const maxCard = 32 << 10
 
 var cards struct {
 	sync.Mutex
-	mine     func() []byte                  // our card (nil: none)
+	mine     func(host string) []byte       // our card as sent to host (nil: none)
 	received func(host string, card []byte) // a peer's card, and the address it came from
 }
 
 // SetCards is where our card comes from and where a peer's goes.
-func SetCards(mine func() []byte, received func(host string, card []byte)) {
+func SetCards(mine func(host string) []byte, received func(host string, card []byte)) {
 	cards.Lock()
 	cards.mine, cards.received = mine, received
 	cards.Unlock()
@@ -40,7 +40,11 @@ func sendCard(conn net.Conn, peer PeerInfo) {
 	if mine == nil {
 		return
 	}
-	data := mine()
+	host := ""
+	if a := conn.RemoteAddr(); a != nil {
+		host, _, _ = net.SplitHostPort(a.String())
+	}
+	data := mine(host)
 	if len(data) == 0 || len(data) > maxCard {
 		log.Printf("[p2p] our card not sent: we have none (%d bytes)", len(data))
 		return

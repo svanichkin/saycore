@@ -34,9 +34,22 @@ type Settings struct {
 	// Phones are the addresses the relay said it wakes: known at the next
 	// start before it can be asked.
 	Phones map[string]bool `json:"phones,omitempty"`
+	// Welcomed: the first start's steps are done (our card chosen or
+	// made, who gets our picture); until then Say's menu is those steps.
+	Welcomed bool `json:"welcomed,omitempty"`
+	// PhotoTo is who gets our picture with our card in a call: "" anyone
+	// (PhotoAll), PhotoContacts the people in the book only.
+	PhotoTo string `json:"photo_to,omitempty"`
 
-	path string
+	path    string
+	existed bool // the file was there when read (Say ran before)
 }
+
+// Who gets our picture (Settings.PhotoTo).
+const (
+	PhotoAll      = ""
+	PhotoContacts = "contacts"
+)
 
 // Ready reports whether the contacts are set up: the system's book chosen,
 // or a folder.
@@ -58,7 +71,7 @@ func LoadSettings(path string) (*Settings, error) {
 		return s, err
 	}
 	err = json.Unmarshal(data, s)
-	s.path = path
+	s.path, s.existed = path, true
 	return s, err
 }
 
