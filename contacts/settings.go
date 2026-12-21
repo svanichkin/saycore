@@ -37,19 +37,20 @@ type Settings struct {
 	// Welcomed: the first start's steps are done (our card chosen or
 	// made, who gets our picture); until then Say's menu is those steps.
 	Welcomed bool `json:"welcomed,omitempty"`
-	// PhotoTo is who gets our picture with our card in a call: "" anyone
-	// (PhotoAll), PhotoContacts the people in the book only.
+	// PhotoTo was who got our picture ("contacts": the people in the
+	// book), before Privacy: read into it.
 	PhotoTo string `json:"photo_to,omitempty"`
+	// Privacy is, by section (PrivPhoto…), who may see or do it (none:
+	// everyone).
+	Privacy map[string]Rule `json:"privacy,omitempty"`
+	// Notes is what the people tell of themselves (About) by card, when
+	// the book is the system's: Contacts lets no app write its notes
+	// without Apple's own leave.
+	Notes map[string]string `json:"notes,omitempty"`
 
 	path    string
 	existed bool // the file was there when read (Say ran before)
 }
-
-// Who gets our picture (Settings.PhotoTo).
-const (
-	PhotoAll      = ""
-	PhotoContacts = "contacts"
-)
 
 // Ready reports whether the contacts are set up: the system's book chosen,
 // or a folder.
@@ -72,6 +73,15 @@ func LoadSettings(path string) (*Settings, error) {
 	}
 	err = json.Unmarshal(data, s)
 	s.path, s.existed = path, true
+	if s.PhotoTo == ModeContacts { // the photo's rule of before
+		if _, ok := s.Privacy[PrivPhoto]; !ok {
+			if s.Privacy == nil {
+				s.Privacy = map[string]Rule{}
+			}
+			s.Privacy[PrivPhoto] = Rule{Mode: ModeContacts}
+		}
+	}
+	s.PhotoTo = ""
 	return s, err
 }
 

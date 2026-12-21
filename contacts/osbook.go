@@ -27,6 +27,8 @@ type osPerson struct {
 	IM     []osIM  `json:"im"`    // instant messaging (Say's before)
 	URL    []osURL `json:"url"`   // links: Say's say://[host]:port
 	Photo  bool    `json:"photo"` // the card has a picture (readOSPhoto)
+	// Birthday: "YYYY-MM-DD", "--MM-DD" without a year ("" none).
+	Birthday string `json:"bday"`
 	// Image: a picture to write (written: empty, none; nil: as it is).
 	Image *[]byte `json:"image,omitempty"`
 }
@@ -93,6 +95,7 @@ func (o osBook) load() (*Book, error) {
 	b := &Book{os: true, sys: o, Timing: "access " + accessTook.Round(time.Millisecond).String() + ", " + d.Timing}
 	for _, op := range d.People {
 		p := &Person{UID: op.ID, Given: op.Given, Family: op.Family, Middle: op.Middle, Nick: op.Nick}
+		p.Birthday, _ = ParseBirthday(op.Birthday)
 		if op.Photo {
 			p.photoTag, p.osPhoto = osPhotoTag(op.ID), true // its changes come as the book is read again
 		}
@@ -143,7 +146,7 @@ func sayIM(im osIM) (Device, bool) {
 // system's book (a new card when it has no id yet).
 func (o osBook) save(p *Person) error {
 	was := p.UID // the card as the book lists it (a unified card's id)
-	op := osPerson{ID: p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Image: p.newPhoto}
+	op := osPerson{ID: p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Image: p.newPhoto, Birthday: p.Birthday}
 	for _, d := range p.Devices {
 		op.URL = append(op.URL, osURL{Label: d.Label, URL: d.Link()})
 	}
@@ -178,3 +181,6 @@ func (o osBook) save(p *Person) error {
 	}
 	return nil
 }
+
+// OSPhoto is the picture of a card of the system's book (JPEG; nil none).
+func OSPhoto(id string) []byte { return sys.photo(id) }

@@ -3,6 +3,7 @@ package contacts
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -272,4 +273,56 @@ func TestStoreSystemEdges(t *testing.T) {
 	old := s.loads - 1
 	s.mu.Unlock()
 	s.readSystem(old)
+}
+
+// The system's book connected over a folder: our card taken there at once
+// (to the card of the same name) and ours, its About kept aside; the
+// others when asked, each to the card of its name, else a new one; the
+// folder's files stay.
+func TestConnectSystem(t *testing.T) {
+	f := &fakeBook{status: NotAsked, grant: true, people: []osPerson{{ID: "os1", Given: "Bob", Family: "Smith"}, {ID: "os2", Given: "Me", Family: "Test"}}}
+	useBook(t, f)
+	dir := t.TempDir()
+	write := func(name, card string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(card), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("bob.vcf", "BEGIN:VCARD\nVERSION:3.0\nUID:BOB\nN:Smith;Bob;;;\nFN:Bob Smith\nBDAY:1980-01-02\nitem1.URL:say:[201::1]\nEND:VCARD\n")
+	write("carol.vcf", "BEGIN:VCARD\nVERSION:3.0\nUID:CAROL\nN:;Carol;;;\nFN:Carol\nitem1.URL:say:[203::1]\nEND:VCARD\n")
+	s := NewStore(filepath.Join(t.TempDir(), "s.json"), dir, "laptop", 7001, nil)
+	s.SetSelf("200::9")
+	if _, err := s.CreateMe("", func(p *Person) { p.Given, p.Family, p.About, p.Birthday = "Me", "Test", "about me", "--03-04" }); err != nil {
+		t.Fatal(err)
+	}
+	if s.Snapshot().Me == nil {
+		t.Skip("no extended attributes: no card of ours in a folder")
+	}
+	others, err := s.ConnectSystem()
+	if err != nil || others != 2 {
+		t.Fatalf("connected: %d others, %v", others, err)
+	}
+	eventually(t, "our card in the book", func() bool {
+		me := s.Snapshot().Me
+		return me != nil && me.UID == "os2" && me.Has("200::9") && me.About == "about me" && me.Birthday == "--03-04"
+	})
+	if sn := s.Snapshot(); sn.Source != "os" || len(sn.People) != 0 {
+		t.Fatalf("before the others are moved: %s, %d people", sn.Source, len(sn.People))
+	}
+	moved, err := s.MoveFolder()
+	if err != nil || moved != 2 {
+		t.Fatalf("moved %d: %v", moved, err)
+	}
+	eventually(t, "the others in the book", func() bool {
+		sn := s.Snapshot()
+		bob := sn.ByUID("os1")
+		return len(sn.All) == 3 && bob != nil && bob.Has("201::1") && bob.Birthday == "1980-01-02" && len(sn.People) == 2
+	})
+	if _, err := os.Stat(filepath.Join(dir, "bob.vcf")); err != nil {
+		t.Fatal("the folder's file went")
+	}
+	f.grant, f.status = false, Denied
+	if _, err := s.ConnectSystem(); !errors.Is(err, ErrNoAccess) {
+		t.Fatalf("no access: %v", err)
+	}
 }

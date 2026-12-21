@@ -51,7 +51,11 @@ type Person struct {
 	UID                   string
 	Given, Family, Middle string
 	Nick                  string // NICKNAME (Contacts: Nickname)
-	Devices               []Device
+	// About is what the person tells of themselves (NOTE); Birthday their
+	// birthday, "YYYY-MM-DD" or "--MM-DD" without a year (BDAY;
+	// ParseBirthday).
+	About, Birthday string
+	Devices         []Device
 
 	fn   string // FN as read
 	file string // the file the card is in
@@ -336,6 +340,7 @@ func (b *Book) ByName(name string) *Person {
 func personOf(c *card, file string) *Person {
 	p := &Person{UID: c.get("UID"), fn: c.get("FN"), file: file, c: c}
 	p.photoTag = c.photoTag()
+	p.About, p.Birthday = c.get("NOTE"), readBirthday(c)
 	if n := splitList(rawOf(c, "NICKNAME")); len(n) > 0 {
 		p.Nick = n[0]
 	}
@@ -520,6 +525,7 @@ func (b *Book) Save(p *Person) error {
 	}
 	c.set("UID", p.UID)
 	writeNames(c, p)
+	writeAbout(c, p)
 	writeDevices(c, p)
 	if p.newPhoto != nil {
 		writePhoto(c, *p.newPhoto)
@@ -642,6 +648,13 @@ func writeNames(c *card, p *Person) {
 		c.set("FN", escape(p.fn))
 	}
 	c.set("NICKNAME", escape(p.Nick))
+}
+
+// writeAbout writes what the person tells of themselves and their
+// birthday on the card.
+func writeAbout(c *card, p *Person) {
+	c.set("NOTE", escape(p.About))
+	writeBirthday(c, p.Birthday)
 }
 
 // writeDevices writes the person's Say addresses on the card again, each a

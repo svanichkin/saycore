@@ -48,6 +48,31 @@ static int sayContactsAccess(void) {
 	return ok || sayContactsAllowed([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts]) ? 1 : 0;
 }
 
+// sayBirthday is a birthday as Go has it: "YYYY-MM-DD", "--MM-DD" with
+// no year, "" none.
+static NSString *sayBirthday(NSDateComponents *b) {
+	if (b == nil || b.month == NSDateComponentUndefined || b.day == NSDateComponentUndefined) return @"";
+	if (b.year == NSDateComponentUndefined) return [NSString stringWithFormat:@"--%02ld-%02ld", (long)b.month, (long)b.day];
+	return [NSString stringWithFormat:@"%04ld-%02ld-%02ld", (long)b.year, (long)b.month, (long)b.day];
+}
+
+// sayBirthdayOf is Go's birthday as the book keeps it (nil: none).
+static NSDateComponents *sayBirthdayOf(NSString *s) {
+	if (![s isKindOfClass:[NSString class]] || s.length == 0) return nil;
+	NSDateComponents *b = [NSDateComponents new];
+	b.calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+	if ([s hasPrefix:@"--"] && s.length == 7) {
+		b.month = [[s substringWithRange:NSMakeRange(2, 2)] integerValue];
+		b.day = [[s substringWithRange:NSMakeRange(5, 2)] integerValue];
+		return b;
+	}
+	if (s.length != 10) return nil;
+	b.year = [[s substringWithRange:NSMakeRange(0, 4)] integerValue];
+	b.month = [[s substringWithRange:NSMakeRange(5, 2)] integerValue];
+	b.day = [[s substringWithRange:NSMakeRange(8, 2)] integerValue];
+	return b;
+}
+
 static char *sayJSON(id obj) {
 	NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
 	if (d == nil) return strdup("{}");
@@ -105,7 +130,7 @@ static char *sayContactsRead(void) {
 		CFAbsoluteTime tStore = CFAbsoluteTimeGetCurrent();
 		NSArray *keys = @[CNContactIdentifierKey, CNContactGivenNameKey, CNContactFamilyNameKey,
 			CNContactMiddleNameKey, CNContactNicknameKey, CNContactOrganizationNameKey,
-			CNContactInstantMessageAddressesKey, CNContactUrlAddressesKey, CNContactImageDataAvailableKey];
+			CNContactInstantMessageAddressesKey, CNContactUrlAddressesKey, CNContactImageDataAvailableKey, CNContactBirthdayKey];
 		NSError *err = nil;
 		CFAbsoluteTime tMe = CFAbsoluteTimeGetCurrent(); // our card is asked aside (sayContactsMe): it takes seconds
 		NSMutableArray *people = [NSMutableArray array];
@@ -124,7 +149,7 @@ static char *sayContactsRead(void) {
 			}
 			NSString *name = c.organizationName ?: @""; // the name is made of the parts (Go)
 			[people addObject:@{@"id": c.identifier, @"given": c.givenName ?: @"", @"family": c.familyName ?: @"",
-				@"middle": c.middleName ?: @"", @"nick": c.nickname ?: @"", @"name": name ?: @"", @"im": ims, @"url": urls, @"photo": @(c.imageDataAvailable)}];
+				@"middle": c.middleName ?: @"", @"nick": c.nickname ?: @"", @"name": name ?: @"", @"im": ims, @"url": urls, @"photo": @(c.imageDataAvailable), @"bday": sayBirthday(c.birthday)}];
 		}];
 		CFAbsoluteTime tEnum = CFAbsoluteTimeGetCurrent();
 		// The order names are shown in (Contacts' setting): asked once.
@@ -174,7 +199,7 @@ static void sayContactsUnwatch(void *w) {
 	[[NSNotificationCenter defaultCenter] removeObserver:a[1]];
 }
 
-// sayContactsWrite writes a card's names and its Say addresses, links
+// sayContactsWrite writes a card's names, its birthday and its Say addresses, links
 // under their labels (the other links and addresses kept, Say's instant
 // messaging addresses of before removed); a card without an id is added.
 // JSON in and out.
@@ -195,7 +220,8 @@ static char *sayContactsWrite(const char *in) {
 		BOOL memoji = newImage && [CNMutableContact instancesRespondToSelector:NSSelectorFromString(@"setMemojiMetadata:")];
 		if (ident.length > 0) {
 			NSMutableArray *keys = [@[CNContactGivenNameKey, CNContactFamilyNameKey, CNContactMiddleNameKey,
-				CNContactNicknameKey, CNContactInstantMessageAddressesKey, CNContactUrlAddressesKey, CNContactImageDataKey] mutableCopy];
+				CNContactNicknameKey, CNContactInstantMessageAddressesKey, CNContactUrlAddressesKey, CNContactImageDataKey,
+				CNContactBirthdayKey] mutableCopy];
 			if (memoji) [keys addObject:@"memojiMetadata"];
 			CNContact *c = [store unifiedContactWithIdentifier:ident keysToFetch:keys error:&err];
 			if (c == nil) return sayJSON(@{@"error": err ? err.localizedDescription : @"no such card"});
@@ -207,6 +233,7 @@ static char *sayContactsWrite(const char *in) {
 		m.familyName = p[@"family"] ?: @"";
 		m.middleName = p[@"middle"] ?: @"";
 		m.nickname = p[@"nick"] ?: @"";
+		m.birthday = sayBirthdayOf(p[@"bday"]);
 		NSMutableArray *ims = [NSMutableArray array];
 		for (CNLabeledValue<CNInstantMessageAddress *> *lv in m.instantMessageAddresses) {
 			BOOL say = [lv.value.service caseInsensitiveCompare:@"Say"] == NSOrderedSame ||

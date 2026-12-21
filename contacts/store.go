@@ -67,8 +67,9 @@ type Snapshot struct {
 	Chosen, NeedAccess bool
 	// Welcomed: the first start's steps are done (Settings.Welcomed).
 	Welcomed bool
-	// PhotoTo: who gets our picture in a call (PhotoAll, PhotoContacts).
-	PhotoTo string
+	// Privacy is, by section (PrivPhoto…), who may see or do it (none:
+	// everyone).
+	Privacy map[string]Rule
 }
 
 // NewStore opens the address book the settings at path name (dir, if set,
@@ -197,12 +198,15 @@ func (s *Store) publishLocked() {
 		Chosen: s.settings.Source != "" || s.settings.Dir != "", NeedAccess: s.needAccessLocked(),
 		Last: s.settings.Last, LastHost: map[string]string{},
 		Self: s.self, Port: s.port, Kind: s.kind,
-		Welcomed: s.settings.Welcomed, PhotoTo: s.settings.PhotoTo,
+		Welcomed: s.settings.Welcomed, Privacy: map[string]Rule{},
 		All:     append([]*Person(nil), s.book.All...),
 		Pending: s.pending,
 	}
 	for k, v := range s.settings.LastHost {
 		sn.LastHost[k] = v
+	}
+	for k, v := range s.settings.Privacy {
+		sn.Privacy[k] = v.Clone()
 	}
 	me := s.meLocked()
 	sn.SystemMe = me != "" && me == s.sysMe
@@ -279,6 +283,7 @@ func (s *Store) readSystem(gen int) {
 	if gen != s.loads || s.sourceLocked() != "os" {
 		return
 	}
+	s.notesOnLocked(b)
 	s.book, s.ready = b, true
 	if meErr == nil {
 		s.sysMe = id
@@ -573,6 +578,9 @@ func (s *Store) updateLocked(uid string, f func(p *Person)) (string, error) {
 	if err := s.book.Save(p); err != nil {
 		log.Printf("[contacts] a card not written: %v", err)
 		return p.UID, err
+	}
+	if s.book.os {
+		s.keepNoteLocked(p)
 	}
 	s.book.put(p)
 	if s.unwatch == nil {

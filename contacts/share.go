@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // A call's two sides send each other their own cards (only what a contact
@@ -31,25 +32,36 @@ type Pending struct {
 // MyCard is our own card as sent in a call. Without one, a card of this
 // device alone, its nickname the computer's name: the peer has something
 // to confirm all the same.
-func (s *Store) MyCard() []byte { return s.myCard(false) }
+func (s *Store) MyCard() []byte { return s.myCard(shown{}) }
 
 // CallCard is the most a card sent in a call may be (tcp's frame).
 const CallCard = 32 << 10
 
-// MyCardFor is our card as sent in a call to host: with our picture
-// where it goes to anyone (PhotoTo) or host is a person in the book, and
-// it fits a call's frame; else without.
+// MyCardFor is our card as sent in a call to host: our picture, what we
+// tell of ourselves and our birthday on it where the privacy's sections
+// let host see them (the picture where the card still fits a call's frame).
 func (s *Store) MyCardFor(host string) []byte {
 	s.mu.Lock()
-	known, _ := s.book.ByHost(host)
-	to := s.settings.PhotoTo
+	what := shown{photo: s.allowsLocked(PrivPhoto, host), about: s.allowsLocked(PrivAbout, host),
+		birthday: s.allowsLocked(PrivBirthday, host)}
 	s.mu.Unlock()
-	if to == PhotoAll || known != nil && known.UID != s.Snapshot().meUID() {
-		if c := s.myCard(true); len(c) <= CallCard {
-			return c
-		}
+	if c := s.myCard(what); len(c) <= CallCard || !what.photo {
+		return c
 	}
-	return s.myCard(false)
+	what.photo = false
+	return s.myCard(what)
+}
+
+// shown is what of ours goes on our card, beside the names and addresses.
+type shown struct{ photo, about, birthday bool }
+
+// toAnyone is what goes to anyone (a card given away): what the privacy's
+// sections show to everyone.
+func (s *Store) toAnyone() shown {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := func(section string) bool { return s.settings.Privacy[section].Mode == ModeAll }
+	return shown{photo: all(PrivPhoto), about: all(PrivAbout), birthday: all(PrivBirthday)}
 }
 
 // meUID is our card's UID ("": none).
@@ -72,24 +84,15 @@ func (s *Store) Welcome() error {
 	return err
 }
 
-// SetPhotoTo keeps who gets our picture in a call (PhotoAll, PhotoContacts).
-func (s *Store) SetPhotoTo(to string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.settings.PhotoTo = to
-	err := s.settings.Save()
-	s.publishLocked()
-	return err
-}
-
 // ShareCard is our own card as given away (Share: AirDrop, Messages): the
-// names, the nickname, the picture and the Say addresses, nothing else of
-// the book's card (no phones, no emails).
-func (s *Store) ShareCard() []byte { return s.myCard(true) }
+// names, the nickname, the Say addresses, and the picture, what we tell of
+// ourselves and our birthday where they are shown to everyone; nothing
+// else of the book's card (no phones, no emails).
+func (s *Store) ShareCard() []byte { return s.myCard(s.toAnyone()) }
 
-// myCard is our card with only what a contact needs, the picture too when
-// photo.
-func (s *Store) myCard(photo bool) []byte {
+// myCard is our card with only what a contact needs, and what of ours
+// what says.
+func (s *Store) myCard(what shown) []byte {
 	me := s.Snapshot().Me
 	if me == nil {
 		me = &Person{Nick: hostName()}
@@ -104,9 +107,16 @@ func (s *Store) myCard(photo bool) []byte {
 	s.mu.Lock()
 	s.putHere(p)
 	s.mu.Unlock()
+	if what.about {
+		p.About = me.About
+	}
+	if what.birthday {
+		p.Birthday = me.Birthday
+	}
 	writeNames(c, p)
+	writeAbout(c, p)
 	writeDevices(c, p)
-	if photo {
+	if what.photo {
 		if data := s.photoData(me); len(data) > 0 {
 			writePhoto(c, data)
 		}
@@ -150,10 +160,33 @@ func parseShared(data []byte) (*Person, error) {
 	}
 	p.c, p.UID = nil, ""
 	p.Given, p.Family, p.Middle, p.Nick, p.fn = plain(p.Given), plain(p.Family), plain(p.Middle), plain(p.Nick), plain(p.fn)
+	p.About = plainText(p.About)
 	for i := range p.Devices {
 		p.Devices[i].Label = plain(p.Devices[i].Label)
 	}
 	return p, nil
+}
+
+// AboutMax is the most runes of what one tells of oneself (About).
+const AboutMax = 500
+
+// plainText is a received text of some lines (About): no control
+// characters but the lines' ends, at most AboutMax runes.
+func plainText(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
+	for i, l := range lines {
+		lines[i] = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, l)
+	}
+	r := []rune(strings.TrimSpace(strings.Join(lines, "\n")))
+	if len(r) > AboutMax {
+		r = r[:AboutMax]
+	}
+	return string(r)
 }
 
 // plain is a received text without control characters, at most 64 runes.
@@ -282,6 +315,14 @@ func (s *Store) mergeLocked(q, p *Person) {
 	}
 	if q.Nick == "" {
 		q.Nick = p.Nick
+	}
+	// What they tell of themselves and their birthday are theirs: as
+	// they send them now (not sent: kept, they may not show them to us).
+	if p.About != "" {
+		q.About = p.About
+	}
+	if p.Birthday != "" {
+		q.Birthday = p.Birthday
 	}
 	for _, d := range p.Devices {
 		if q.Has(d.Host) {
@@ -459,4 +500,17 @@ func sameWords(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// ReadCard reads a card given (a .vcf: the one chosen in the system's
+// window of contacts) as a received one: only what a contact needs, its
+// picture made a card's (NewPhoto).
+func ReadCard(data []byte) (*Person, error) { return parseShared(data) }
+
+// NewPhoto is the picture a card read (ReadCard) has to write (nil: none).
+func (p *Person) NewPhoto() []byte {
+	if p.newPhoto == nil {
+		return nil
+	}
+	return *p.newPhoto
 }

@@ -49,12 +49,19 @@ func TestShareCard(t *testing.T) {
 		t.Skip("no extended attributes: no card of ours in a folder")
 	}
 	data := string(s.ShareCard())
-	for _, want := range []string{"FN:Alice Ivanova", "NICKNAME:al", "say://[200::1]", "X-ABLabel:laptop", "PHOTO;ENCODING=b;TYPE=JPEG:AAAA"} {
+	for _, want := range []string{"FN:Alice Ivanova", "NICKNAME:al", "say://[200::1]", "X-ABLabel:laptop", "PHOTO;ENCODING=b;TYPE=JPEG:AAAA", "NOTE:secret"} {
 		if !strings.Contains(data, want) {
 			t.Errorf("no %q in\n%s", want, data)
 		}
 	}
-	for _, not := range []string{"TEL", "EMAIL", "NOTE", "UID", "example.com"} {
+	// What we tell of ourselves (NOTE) and the picture: given away where
+	// everyone sees them.
+	s.SetPrivacy(PrivAbout, Rule{Mode: ModeContacts})
+	s.SetPrivacy(PrivPhoto, Rule{Mode: ModeNobody})
+	if d := string(s.ShareCard()); strings.Contains(d, "NOTE") || strings.Contains(d, "PHOTO") {
+		t.Errorf("not everyone's given away:\n%s", d)
+	}
+	for _, not := range []string{"TEL", "EMAIL", "UID", "example.com"} {
 		if strings.Contains(data, not) {
 			t.Errorf("%s given away:\n%s", not, data)
 		}
@@ -267,18 +274,127 @@ func TestMyCardForPhoto(t *testing.T) {
 	if !has("201::1") || !has("209::9") {
 		t.Fatal("anyone: no picture")
 	}
-	if err := s.SetPhotoTo(PhotoContacts); err != nil || s.Snapshot().PhotoTo != PhotoContacts {
+	if err := s.SetPrivacy(PrivPhoto, Rule{Mode: ModeContacts}); err != nil || s.Snapshot().Privacy[PrivPhoto].Mode != ModeContacts {
 		t.Fatal(err)
 	}
 	if !has("201::1") || has("209::9") || has("200::9") {
 		t.Fatal("the book's people only: wrong")
 	}
-	s.SetPhotoTo(PhotoAll)
+	s.SetPrivacy(PrivPhoto, Rule{})
 	s.mu.Lock()
 	s.updateLocked(uid, func(p *Person) { p.SetPhoto(make([]byte, CallCard)) })
 	s.readLocked()
 	s.mu.Unlock()
 	if has("201::1") || len(s.MyCardFor("201::1")) == 0 {
 		t.Fatal("a card too big for a call sent with its picture")
+	}
+}
+
+// Each section's mode and the people apart from it: everyone but those
+// never; our contacts and those always, but those never; no one but those
+// always. A card given away shows what everyone sees; a call's card what
+// its peer may.
+func TestPrivacy(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "bob.vcf"), []byte("BEGIN:VCARD\nVERSION:3.0\nUID:BOB\nFN:Bob\nitem1.URL:say:[201::1]\nEND:VCARD\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "ann.vcf"), []byte("BEGIN:VCARD\nVERSION:3.0\nUID:ANN\nFN:Ann\nitem1.URL:say:[202::1]\nEND:VCARD\n"), 0o644)
+	conf := filepath.Join(t.TempDir(), "s.json")
+	s := NewStore(conf, dir, "laptop", 7001, nil)
+	s.SetSelf("200::9")
+	if _, err := s.CreateMe("", func(p *Person) { p.Given = "Me"; p.About = "hi\nthere"; p.Birthday = "--05-17" }); err != nil {
+		t.Fatal(err)
+	}
+	eve := "209::9"
+	for _, c := range []struct {
+		rule           Rule
+		bob, ann, eve_ bool
+	}{
+		{Rule{}, true, true, true},
+		{Rule{Never: []string{"BOB", Addressed(eve)}}, false, true, false},
+		{Rule{Mode: ModeContacts}, true, true, false},
+		{Rule{Mode: ModeContacts, Never: []string{"ANN"}, Always: []string{Addressed(eve)}}, true, false, true},
+		{Rule{Mode: ModeNobody}, false, false, false},
+		{Rule{Mode: ModeNobody, Always: []string{"BOB"}, Never: []string{"ANN"}}, true, false, false},
+	} {
+		if err := s.SetPrivacy(PrivCalls, c.rule); err != nil {
+			t.Fatal(err)
+		}
+		if s.Allows(PrivCalls, "201::1") != c.bob || s.Allows(PrivCalls, "[202::1]") != c.ann || s.Allows(PrivCalls, eve) != c.eve_ {
+			t.Fatalf("%+v: bob %v ann %v eve %v", c.rule, s.Allows(PrivCalls, "201::1"), s.Allows(PrivCalls, "202::1"), s.Allows(PrivCalls, eve))
+		}
+	}
+	if s.Allows(PrivCalls, "200::9") {
+		t.Fatal("our own device counted as a contact with no one")
+	}
+	// One person in one list: never wins.
+	s.SetPrivacy(PrivPhoto, Rule{Mode: ModeContacts, Never: []string{"BOB"}, Always: []string{"BOB"}})
+	if r := s.Privacy(PrivPhoto); len(r.Always) != 0 || len(r.Never) != 1 {
+		t.Fatalf("both lists: %+v", r)
+	}
+	// The cards sent: what each may see.
+	s.SetPrivacy(PrivAbout, Rule{Mode: ModeContacts})
+	s.SetPrivacy(PrivBirthday, Rule{Mode: ModeNobody, Always: []string{"ANN"}})
+	card := func(host string) string { return string(s.MyCardFor(host)) }
+	if c := card("201::1"); !strings.Contains(c, `NOTE:hi\nthere`) || strings.Contains(c, "BDAY") {
+		t.Fatalf("bob's: %q", c)
+	}
+	if c := card("202::1"); !strings.Contains(c, "NOTE:") || !strings.Contains(c, "BDAY;X-APPLE-OMIT-YEAR=1604:1604-05-17") {
+		t.Fatalf("ann's: %q", c)
+	}
+	if c := card(eve); strings.Contains(c, "NOTE") || strings.Contains(c, "BDAY") {
+		t.Fatalf("eve's: %q", c)
+	}
+	if c := string(s.ShareCard()); strings.Contains(c, "NOTE") || strings.Contains(c, "BDAY") {
+		t.Fatalf("given away: %q", c)
+	}
+	// Kept, and read again; the rule of before read into it.
+	if st, _ := LoadSettings(conf); st.Privacy[PrivBirthday].Mode != ModeNobody {
+		t.Fatalf("not kept: %+v", st.Privacy)
+	}
+	old := filepath.Join(t.TempDir(), "old.json")
+	os.WriteFile(old, []byte(`{"photo_to":"contacts"}`), 0o600)
+	if st, _ := LoadSettings(old); st.Privacy[PrivPhoto].Mode != ModeContacts || st.PhotoTo != "" {
+		t.Fatalf("the photo's rule of before: %+v", st)
+	}
+}
+
+// What one tells of oneself and one's birthday: on the card, read back;
+// received, kept as sent; typed as people type a date.
+func TestAboutBirthday(t *testing.T) {
+	for in, want := range map[string]string{
+		"17.05.1990": "1990-05-17", "17.05": "--05-17", "1.2.": "--02-01", "1990-05-17": "1990-05-17",
+		"19900517": "1990-05-17", "--0517": "--05-17", "1604-05-17": "--05-17", "29.02": "--02-29", "": "",
+	} {
+		if got, err := ParseBirthday(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"31.02.2001", "29.02.2001", "13.13", "x", "1.2.3.4", "99999999"} {
+		if _, err := ParseBirthday(bad); err == nil {
+			t.Errorf("%q taken", bad)
+		}
+	}
+	if BirthdayShown("--05-17") != "17.05" || BirthdayShown("1990-05-17") != "17.05.1990" || BirthdayShown("") != "" {
+		t.Fatal("shown")
+	}
+	dir := t.TempDir()
+	b := &Book{Dir: dir}
+	p := &Person{Given: "Ann", About: "a;b,c", Birthday: "1990-05-17"}
+	if err := b.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	q := &Person{Given: "Bob", Birthday: "--12-31"}
+	b.Save(q)
+	got, _ := Load(dir)
+	if a := got.ByUID(p.UID); a == nil || a.About != "a;b,c" || a.Birthday != "1990-05-17" {
+		t.Fatalf("read back: %+v", a)
+	}
+	if a := got.ByUID(q.UID); a == nil || a.Birthday != "--12-31" {
+		t.Fatalf("no year: %+v", a)
+	}
+	long := strings.Repeat("ж", AboutMax+10)
+	r, _ := parseShared([]byte("BEGIN:VCARD\nVERSION:3.0\nFN:X\nNOTE:" + long + "\\nline\x07\nBDAY:1990-05-17\nEND:VCARD\n"))
+	if len([]rune(r.About)) != AboutMax || r.Birthday != "1990-05-17" {
+		t.Fatalf("received: %d runes, %q", len([]rune(r.About)), r.Birthday)
 	}
 }
