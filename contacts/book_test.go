@@ -448,3 +448,58 @@ func TestNickOnlyCard(t *testing.T) {
 		t.Fatalf("no FN:\n%s", data)
 	}
 }
+
+// Where the desktop's book shows the folder too, a card changed gets its
+// file's next name each time, its marks and the others' files as they were;
+// a file of several cards stays.
+func TestFolderShown(t *testing.T) {
+	was := sys
+	defer func() { sys = was }()
+	told := 0
+	sys.shows = func(string) bool { return true }
+	sys.tell = func(string) (func(), func()) { return func() { told++ }, func() {} }
+	dir := t.TempDir()
+	write(t, dir, "export.vcf", exportCards)
+	s := NewStore(filepath.Join(t.TempDir(), "c.json"), dir, "laptop", 7777, nil)
+	uid, err := s.CreateMe("", func(p *Person) { p.Given = "Ann" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"Ann 2.vcf", "Ann 3.vcf"} {
+		if _, err := s.Update(uid, func(p *Person) { p.About = want }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, want)); err != nil {
+			t.Fatalf("change %d: %v", i, err)
+		}
+	}
+	b, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Me != uid {
+		t.Fatalf("ours no more: %q", b.Me)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Fatalf("files: %v", entries)
+	}
+	for _, p := range s.Snapshot().All {
+		if p.UID != uid {
+			if _, err := s.Update(p.UID, func(p *Person) { p.Nick = "x" }); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "export.vcf")); err != nil {
+		t.Fatal("a file of several cards renamed")
+	}
+	s.mu.Lock()
+	s.readLocked()
+	n := told
+	s.mu.Unlock()
+	if n == 0 {
+		t.Fatal("not told")
+	}
+}

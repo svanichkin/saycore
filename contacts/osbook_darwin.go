@@ -283,26 +283,26 @@ import (
 // accessTook is how long the last access check took (the log).
 var accessTook time.Duration
 
-// OSBookAvailable reports whether there is a system address book Say can
-// use here.
-func OSBookAvailable() bool { return true }
+// systemBook is Contacts.
+func systemBook() osBook {
+	return osBook{available: func() bool { return true }, status: contactsStatus, access: contactsAccess,
+		read: readOS, me: readOSMe, write: writeOS, photo: readOSPhoto, watch: watchSystem}
+}
 
 // granted: the system let Say use the address book (asked once a run: the
 // check takes a tenth of a second).
 var granted atomic.Bool
 
-// OSBookStatus is the access to the system's book as it is (asking
-// nothing): NotAsked, Granted or Denied.
-func OSBookStatus() int {
+// contactsStatus is OSBookStatus.
+func contactsStatus() int {
 	if granted.Load() {
 		return Granted
 	}
 	return int(C.sayContactsStatus())
 }
 
-// OSBookAccess asks the system for the address book (the first time it
-// asks the user) and reports whether Say may use it.
-func OSBookAccess() bool {
+// contactsAccess is OSBookAccess.
+func contactsAccess() bool {
 	if granted.Load() {
 		return true
 	}
@@ -313,7 +313,7 @@ func OSBookAccess() bool {
 
 func readOS() ([]byte, error) {
 	start := time.Now()
-	if !OSBookAccess() {
+	if !contactsAccess() {
 		return nil, ErrNoAccess
 	}
 	accessTook = time.Since(start)
@@ -356,7 +356,7 @@ func watchSystem(changed func()) (stop func()) {
 
 // readOSMe is the id of the system's own card for us.
 func readOSMe() (string, error) {
-	if !OSBookAccess() {
+	if !contactsAccess() {
 		return "", ErrNoAccess
 	}
 	s := C.sayContactsMe()
@@ -365,7 +365,7 @@ func readOSMe() (string, error) {
 }
 
 func writeOS(in []byte) ([]byte, error) {
-	if !OSBookAccess() {
+	if !contactsAccess() {
 		return nil, ErrNoAccess
 	}
 	cin := C.CString(string(in))

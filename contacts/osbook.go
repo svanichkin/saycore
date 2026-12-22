@@ -7,7 +7,8 @@ import (
 	"time"
 )
 
-// The system's address book (macOS Contacts): people are read with their
+// The system's address book (Contacts on the Mac and the iPhone; the one the
+// app reaches for Say, SetSystemBook: Android's): people are read with their
 // instant messaging addresses of the service "Say" (say://[host]:port),
 // labelled as the card labels them; Say writes only those addresses and the
 // names. Our own card is the one the system has as ours ("My Card"), unless
@@ -29,6 +30,9 @@ type osPerson struct {
 	Photo  bool    `json:"photo"` // the card has a picture (readOSPhoto)
 	// Birthday: "YYYY-MM-DD", "--MM-DD" without a year ("" none).
 	Birthday string `json:"bday"`
+	// Note: what the person tells of themselves, where the book lets Say
+	// have its notes (osBook.notes; else Settings.Notes keeps them).
+	Note string `json:"note,omitempty"`
 	// Image: a picture to write (written: empty, none; nil: as it is).
 	Image *[]byte `json:"image,omitempty"`
 }
@@ -53,7 +57,7 @@ type osBookData struct {
 
 // sys is the system's address book as Say reaches it (osbook_*.go; a
 // test's own, so that tests never touch the user's).
-var sys = osBook{OSBookAvailable, OSBookStatus, OSBookAccess, readOS, readOSMe, writeOS, readOSPhoto, watchSystem}
+var sys = systemBook()
 
 // osBook reaches the system's book; a store keeps the one it was made with.
 type osBook struct {
@@ -65,7 +69,31 @@ type osBook struct {
 	write     func(in []byte) ([]byte, error)
 	photo     func(id string) []byte
 	watch     func(changed func()) (stop func())
+	// notes: the book gives and takes the notes too (osPerson.Note).
+	notes bool
+	// chosen: the book is used only once the user chose it, never by
+	// default (Android's, Linux's: the cards were always in a folder
+	// there); without its access the folder is used.
+	chosen bool
+	// shows: the desktop shows the folder dir as its own book (KDE's,
+	// kde.go; nil: none does). tell tells that book of the folder's
+	// changes from now on: told, the folder was read again (nil: nothing
+	// to tell); stop, no more.
+	shows func(dir string) bool
+	tell  func(dir string) (told, stop func())
 }
+
+// OSBookAvailable reports whether there is a system address book Say can
+// use here.
+func OSBookAvailable() bool { return sys.available() }
+
+// OSBookStatus is the access to the system's book as it is (asking
+// nothing): NotAsked, Granted or Denied.
+func OSBookStatus() int { return sys.status() }
+
+// OSBookAccess asks the system for the address book (the first time it
+// asks the user) and reports whether Say may use it.
+func OSBookAccess() bool { return sys.access() }
 
 // SystemBook is an empty book of the system's (while it is read).
 func SystemBook() *Book { return sys.book() }
@@ -94,7 +122,7 @@ func (o osBook) load() (*Book, error) {
 	}
 	b := &Book{os: true, sys: o, Timing: "access " + accessTook.Round(time.Millisecond).String() + ", " + d.Timing}
 	for _, op := range d.People {
-		p := &Person{UID: op.ID, Given: op.Given, Family: op.Family, Middle: op.Middle, Nick: op.Nick}
+		p := &Person{UID: op.ID, Given: op.Given, Family: op.Family, Middle: op.Middle, Nick: op.Nick, About: op.Note}
 		p.Birthday, _ = ParseBirthday(op.Birthday)
 		if op.Photo {
 			p.photoTag, p.osPhoto = osPhotoTag(op.ID), true // its changes come as the book is read again
@@ -147,6 +175,9 @@ func sayIM(im osIM) (Device, bool) {
 func (o osBook) save(p *Person) error {
 	was := p.UID // the card as the book lists it (a unified card's id)
 	op := osPerson{ID: p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Image: p.newPhoto, Birthday: p.Birthday}
+	if o.notes {
+		op.Note = p.About
+	}
 	for _, d := range p.Devices {
 		op.URL = append(op.URL, osURL{Label: d.Label, URL: d.Link()})
 	}

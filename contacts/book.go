@@ -541,6 +541,36 @@ func (b *Book) Save(p *Person) error {
 	return writeFile(p.file, wasUID, wasFN, c)
 }
 
+// rename gives the file of the person's card, just written, its next name
+// (Ann Bell.vcf, Ann Bell 2.vcf…), never one it had: the desktop's book
+// that shows the folder reads a card again only under another. A file of
+// several cards stays.
+func (b *Book) rename(p *Person) error {
+	for _, q := range b.All {
+		if q.file == p.file && q.UID != p.UID {
+			return nil
+		}
+	}
+	ext := filepath.Ext(p.file)
+	base, n := strings.TrimSuffix(p.file, ext), 1
+	if at := strings.LastIndexByte(base, ' '); at > 0 {
+		if k, err := strconv.Atoi(base[at+1:]); err == nil && k > 0 {
+			base, n = base[:at], k
+		}
+	}
+	for {
+		n++
+		path := fmt.Sprintf("%s %d%s", base, n, ext)
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			if err := os.Rename(p.file, path); err != nil {
+				return err
+			}
+			p.file = path
+			return nil
+		}
+	}
+}
+
 // sayProdID marks the cards Say made (PRODID).
 const sayProdID = "-//Say//Say//EN"
 

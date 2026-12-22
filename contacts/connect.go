@@ -38,13 +38,7 @@ func (s *Store) ConnectSystem() (others int, err error) {
 	s.notesOnLocked(b)
 	s.book, s.ready = b, true
 	if me != nil {
-		uid, err := s.takeLocked(me)
-		if err == nil {
-			err = s.takeAsMeLocked(uid)
-		}
-		if err != nil {
-			log.Printf("[contacts] our card not taken to the system's book: %v", err)
-		}
+		s.takeMeLocked(me, cardPhoto(me))
 	}
 	s.readLocked()
 	s.watchLocked()
@@ -74,7 +68,7 @@ func (s *Store) MoveFolder() (moved int, err error) {
 		if p.UID == folder.Me {
 			continue
 		}
-		if _, e := s.takeLocked(p); e != nil {
+		if _, e := s.takeLocked(p, cardPhoto(p)); e != nil {
 			if err == nil {
 				err = e
 			}
@@ -86,11 +80,30 @@ func (s *Store) MoveFolder() (moved int, err error) {
 	return moved, err
 }
 
-// takeLocked writes a folder's card into the book: on the card of the
+// takeMeLocked takes our card from where the contacts were into the book.
+func (s *Store) takeMeLocked(me *Person, photo []byte) {
+	uid, err := s.takeLocked(me, photo)
+	if err == nil {
+		err = s.takeAsMeLocked(uid)
+	}
+	if err != nil {
+		log.Printf("[contacts] our card not taken along: %v", err)
+	}
+}
+
+// cardPhoto is the picture on a folder's card.
+func cardPhoto(p *Person) []byte {
+	if p.c == nil {
+		return nil
+	}
+	return p.c.photoData()
+}
+
+// takeLocked writes a card from elsewhere into the book: on the card of the
 // same name (its names kept, the addresses added, what it lacks of
 // About, the birthday and the picture taken), else as a new one. It
 // returns the card's UID in the book.
-func (s *Store) takeLocked(p *Person) (string, error) {
+func (s *Store) takeLocked(p *Person, photo []byte) (string, error) {
 	uid := ""
 	want := nameWords(p)
 	for _, q := range s.book.All {
@@ -98,10 +111,6 @@ func (s *Store) takeLocked(p *Person) (string, error) {
 			uid = q.UID
 			break
 		}
-	}
-	photo := []byte(nil)
-	if p.c != nil {
-		photo = p.c.photoData()
 	}
 	return s.updateLocked(uid, func(q *Person) {
 		if uid == "" {

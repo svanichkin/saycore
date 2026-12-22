@@ -202,6 +202,9 @@ func (s *Store) historyDirLocked() string {
 	if s.settings.History != "" && !FolderFixed() {
 		return s.settings.History
 	}
+	if d := fixed.Load(); d != nil { // the app's own, wherever the cards are
+		return filepath.Join(*d, historyFolder)
+	}
 	return filepath.Join(s.dirLocked(), historyFolder)
 }
 

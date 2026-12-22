@@ -38,6 +38,9 @@ var goos = runtime.GOOS
 // a card is first written to it).
 func DefaultFolder() string {
 	if d := fixed.Load(); d != nil {
+		if f := far.Load(); f != nil {
+			return farCopy(*d, f.key)
+		}
 		return *d
 	}
 	home, _ := os.UserHomeDir()
@@ -64,6 +67,12 @@ func DefaultFolder() string {
 // sourceLocked is where the contacts are now: "os" or "" (the folder,
 // dirLocked).
 func (s *Store) sourceLocked() string {
+	if s.sys.chosen { // never by default; no access any more: the folder
+		if s.settings.Source == "os" && s.sys.available() && s.sys.status() == Granted {
+			return "os"
+		}
+		return ""
+	}
 	if s.settings.Source != "" || s.settings.Dir != "" {
 		return s.settings.Source
 	}

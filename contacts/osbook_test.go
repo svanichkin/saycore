@@ -326,3 +326,56 @@ func TestConnectSystem(t *testing.T) {
 		t.Fatalf("no access: %v", err)
 	}
 }
+
+// From the system's book to a folder with no card of ours: ours goes along
+// (its names, About, picture), not one of the computer's name made; a
+// folder that has ours keeps it.
+func TestFolderTakesMe(t *testing.T) {
+	f := &fakeBook{status: NotAsked, grant: true, people: []osPerson{{ID: "os2", Given: "Me", Family: "Test", Photo: true}}, photos: map[string][]byte{"os2": {9}}}
+	useBook(t, f)
+	s := NewStore(filepath.Join(t.TempDir(), "s.json"), "", "laptop", 7001, nil)
+	s.SetSelf("200::9")
+	if err := s.Welcome(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConnectSystem(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the book", func() bool { sn := s.Snapshot(); return sn.Ready && sn.ByUID("os2") != nil })
+	if err := s.TakeAsMe("os2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update("os2", func(p *Person) { p.About = "about me" }); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "ours", func() bool { me := s.Snapshot().Me; return me != nil && me.About == "about me" })
+	pic := s.Photo("os2")
+	dir := filepath.Join(t.TempDir(), "cards")
+	if err := s.UseFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	sn := s.Snapshot()
+	if len(sn.All) != 1 || sn.All[0].Name() != "Me Test" {
+		t.Fatalf("the folder: %d cards", len(sn.All))
+	}
+	if sn.Me == nil {
+		t.Skip("no extended attributes: no card of ours in a folder")
+	}
+	if me := sn.Me; me.About != "about me" || !me.Has("200::9") || len(pic) == 0 || string(s.Photo(me.UID)) != string(pic) {
+		t.Fatalf("our card: %+v", me)
+	}
+	uid := sn.Me.UID
+	if _, err := s.Update(uid, func(p *Person) { p.Given = "Other" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UseSystem(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the book again", func() bool { sn := s.Snapshot(); return sn.Source == "os" && sn.Me != nil })
+	if err := s.UseFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	if sn := s.Snapshot(); len(sn.All) != 1 || sn.Me == nil || sn.Me.UID != uid || sn.Me.Given != "Other" {
+		t.Fatalf("the folder's own: %+v", sn.Me)
+	}
+}

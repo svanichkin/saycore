@@ -5,6 +5,7 @@ import (
 	"log"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,8 +39,10 @@ type Store struct {
 	snap    atomic.Pointer[Snapshot]
 	changed func() // a new snapshot
 	unwatch func()
+	told    func()      // the folder read again: the desktop's book in it told (osBook.tell; nil: none)
 	settle  *time.Timer // changes told come in bursts: read once they settle
 	sys     osBook      // the system's book as reached when made
+	mirror  *mirror     // the folder chosen in the system, kept as ours (far.go; nil: none)
 }
 
 // Snapshot is the address book at a moment, not to be changed: the menu
@@ -91,6 +94,10 @@ func NewStore(path, dir, kind string, port int, changed func()) *Store {
 	s.mu.Lock()
 	s.readLocked()
 	s.watchLocked()
+	if f := far.Load(); f != nil {
+		s.mirrorLocked(newMirror(f.key, DefaultFolder(), f.folder))
+		go s.SyncFar()
+	}
 	s.mu.Unlock()
 	return s
 }
@@ -124,6 +131,11 @@ func (s *Store) meLocked() string {
 	}
 	if s.settings.Me != "" && s.book.ByUID(s.settings.Me) != nil {
 		return s.settings.Me
+	}
+	if s.sys.chosen && s.self != "" { // the one chosen joined with others by the system, its id another now
+		if p, _ := s.book.ByHost(s.self); p != nil {
+			return p.UID
+		}
 	}
 	return ""
 }
@@ -260,6 +272,9 @@ func (s *Store) readLocked() {
 		s.book, s.ready = b, true
 		s.publishLocked()
 		s.ensureLocked()
+		if s.told != nil {
+			s.told()
+		}
 	}
 }
 
@@ -299,7 +314,7 @@ func (s *Store) readSystem(gen int) {
 func (s *Store) watchLocked() {
 	if s.unwatch != nil {
 		s.unwatch()
-		s.unwatch = nil
+		s.unwatch, s.told = nil, nil
 	}
 	reread := func() {
 		s.mu.Lock()
@@ -327,13 +342,17 @@ func (s *Store) watchLocked() {
 			log.Printf("[contacts] changes to the folder are not followed: %v", err)
 		}
 		s.unwatch = stop
+		if s.sys.tell != nil {
+			told, end := s.sys.tell(s.dirLocked())
+			s.told, s.unwatch = told, func() { stop(); end() }
+		}
 	}
 }
 
 // needAccessLocked: the system's book is where the contacts are by
 // default, and the user was not asked for it yet.
 func (s *Store) needAccessLocked() bool {
-	return s.settings.Source == "" && s.settings.Dir == "" && s.sys.available() && s.sys.status() == NotAsked
+	return !s.sys.chosen && s.settings.Source == "" && s.settings.Dir == "" && s.sys.available() && s.sys.status() == NotAsked
 }
 
 // AskAccess asks the user for the system's book (the contacts opened the
@@ -353,16 +372,32 @@ func (s *Store) AskAccess() {
 	s.watchLocked()
 }
 
-// UseFolder makes dir (made if missing) where the contacts come from.
+// UseFolder makes dir (made if missing) where the contacts come from. Our
+// card in the system's book goes there where the folder has none of ours.
 func (s *Store) UseFolder(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var me *Person
+	var photo []byte
+	if s.book.os && s.settings.Welcomed { // before the first start's steps no card is made
+		if me = s.book.ByUID(s.meLocked()); me != nil {
+			photo = s.photoData(me)
+		}
+	}
 	s.settings.Dir, s.settings.Source = dir, ""
 	if err := s.settings.Save(); err != nil {
 		return err
+	}
+	if me != nil {
+		if b, err := Load(dir); err == nil && b.Me == "" {
+			if p, _ := b.ByHost(s.self); p == nil {
+				s.book, s.ready = b, true
+				s.takeMeLocked(me, photo)
+			}
+		}
 	}
 	s.readLocked()
 	s.watchLocked()
@@ -555,6 +590,22 @@ func (sn *Snapshot) ByUID(uid string) *Person {
 	return nil
 }
 
+// Same is the card in the snapshot that is p, read elsewhere (a card
+// chosen in the system's window, whose UID may be another): by its UID,
+// else the first of the same name (nil: none).
+func (sn *Snapshot) Same(p *Person) *Person {
+	if q := sn.ByUID(p.UID); q != nil {
+		return q
+	}
+	want := nameWords(p)
+	for _, q := range sn.All {
+		if len(want) > 0 && slices.Equal(want, nameWords(q)) {
+			return q
+		}
+	}
+	return nil
+}
+
 // Update changes a card (uid "": a new one) as f says and writes it; the
 // book is read again. It returns the card's UID (a new card's, made now).
 func (s *Store) Update(uid string, f func(p *Person)) (string, error) {
@@ -581,6 +632,10 @@ func (s *Store) updateLocked(uid string, f func(p *Person)) (string, error) {
 	}
 	if s.book.os {
 		s.keepNoteLocked(p)
+	} else if uid != "" && s.sys.shows != nil && s.sys.shows(s.dirLocked()) {
+		if err := s.book.rename(p); err != nil {
+			log.Printf("[contacts] a card's file: %v", err)
+		}
 	}
 	s.book.put(p)
 	if s.unwatch == nil {
