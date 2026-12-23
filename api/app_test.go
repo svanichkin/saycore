@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/svanichkin/saycore/contacts"
@@ -292,14 +293,14 @@ func TestDialling(t *testing.T) {
 	if err := ListenOn(newEvents(), freePort(t)); err != nil {
 		t.Fatal(err)
 	}
-	woken := make(chan struct{}, 1)
+	woken := make(chan struct{})
 	l.dial = func(host string, port int) (net.Conn, error) {
 		if port == 7700 {
-			select {
-			case woken <- struct{}{}:
-			default:
-			}
-			return relayAnswering(`{"op":"ok","addrs":["201::1"]}`)(host, port)
+			return relayHearing(`{"op":"ok"}`, func(ask string) {
+				if strings.Contains(ask, `"wake"`) && strings.Contains(ask, "201::1") {
+					close(woken)
+				}
+			})(host, port)
 		}
 		return nil, errors.New("no route")
 	}
@@ -315,6 +316,8 @@ func TestDialling(t *testing.T) {
 	if err := CallAddress("[201::2]", WayVoice, true); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "calling 201::2", func() bool { js, _ := Dialing(); return js != "" })
+	HangUp()
 	if err := <-dialed; err == nil {
 		t.Fatal("reached no one at 201::2")
 	}
@@ -337,8 +340,8 @@ func TestDialling(t *testing.T) {
 	}
 }
 
-// Online with a node: asked who is online once it is in the network; given
-// up when stopped meanwhile.
+// Online with a node: the relay asked once it is in the network, the people
+// in the book never; given up when stopped meanwhile.
 func TestAppOnline(t *testing.T) {
 	l := started(t)
 	a, err := StartApp("Mac", nil)
@@ -355,23 +358,27 @@ func TestAppOnline(t *testing.T) {
 	appMu.Unlock()
 	bob(t, filepath.Dir(SettingsFile()))
 	eventually(t, "the book read", func() bool { return len(a.Store().Snapshot().People) == 1 })
-	probed := make(chan struct{}, 1)
+	asked := make(chan string, 64)
 	l.dial = func(host string, port int) (net.Conn, error) {
 		select {
-		case probed <- struct{}{}:
+		case asked <- host:
 		default:
 		}
 		return nil, errors.New("not there")
 	}
 	close(l.ready)
-	appOnline() // now in the network: who is online asked
-	<-probed
+	appOnline() // now in the network: the relay asked
+	for range 2 {
+		if h := <-asked; h != "200:1::1" {
+			t.Fatalf("%s asked, not the relay", h)
+		}
+	}
 	eventually(t, "its peers known", func() bool { return a.Peers() == 1 })
 	stopApp()
 	eventually(t, "no peers once stopped", func() bool { return a.Peers() == 0 })
 }
 
-// The demo: who is online as it says, a call made going nowhere.
+// The demo: a call made going nowhere.
 func TestDemoCall(t *testing.T) {
 	dir := configure(t)
 	bob(t, dir)
@@ -380,12 +387,8 @@ func TestDemoCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "the book read", func() bool { return len(a.Store().Snapshot().People) == 1 })
-	asked := make(chan string, 4)
-	if err := Demo("200::9", func(host string) bool { asked <- host; return true }); err != nil {
+	if err := Demo("200::9"); err != nil {
 		t.Fatal(err)
-	}
-	if <-asked != "201::1" {
-		t.Fatal("Bob not asked")
 	}
 	dialed := make(chan error, 1)
 	a.SetEvents(coreapp.Events{Dialed: func(err error) { dialed <- err }})

@@ -2,7 +2,6 @@ package tcp
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -56,13 +55,7 @@ func TestServiceHandshake(t *testing.T) {
 	}
 }
 
-func TestPresenceAndPong(t *testing.T) {
-	if r := PresenceReply("PING\n", "sipway 1"); r != fmt.Sprintf("PONG sipway_1 %d\n", ProtocolVersion) {
-		t.Fatalf("presence reply %q", r)
-	}
-	if r := PresenceReply("HELLO x\n", "gw"); r != "" {
-		t.Fatalf("HELLO taken for a probe: %q", r)
-	}
+func TestPong(t *testing.T) {
 	ping := []byte{1, 2, 3, 4, 5, 6, 7, 8}
 	pong := Pong(ping)
 	if len(pong) != pongPayloadLen || string(pong[:8]) != string(ping) || pong[8] != 0 || pong[9] != 0 {

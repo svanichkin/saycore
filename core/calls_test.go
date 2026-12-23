@@ -201,7 +201,7 @@ func TestServeAndDial(t *testing.T) {
 	var once sync.Once
 	errc := make(chan error, 1)
 	go func() {
-		errc <- caller.Dial(ctx, contacts.Device{Host: "127.0.0.1", Port: port}, false, func(e DialEvent) {
+		errc <- caller.Dial(ctx, contacts.Device{Host: "127.0.0.1", Port: port}, func(e DialEvent) {
 			if e.Step == DialConnected {
 				once.Do(func() { close(connected) })
 			}
@@ -266,32 +266,26 @@ func TestDialTries(t *testing.T) {
 	d := contacts.Device{Host: "201::1", Port: 7777}
 	failure := errors.New("no route")
 
-	// three tries, then why
+	// not reached: tried until wakeFor, then unanswered, nothing said
 	n := tries(t, try{err: failure})
-	if err := c.Dial(context.Background(), d, false, ev); err != failure || n.Load() != 3 {
+	if err := c.Dial(context.Background(), d, ev); !NotTaken(err) || saidNo(err) || n.Load() < 4 {
 		t.Fatalf("%v after %d tries", err, n.Load())
 	}
-	if got[len(got)-1] != DialFailed {
+	if got[len(got)-1] == DialFailed {
 		t.Fatalf("heard %v", got)
-	}
-
-	// a phone waking: tried until wakeFor
-	n = tries(t, try{err: failure})
-	if err := c.Dial(context.Background(), d, true, ev); err != failure || n.Load() < 4 {
-		t.Fatalf("woken: %v after %d tries", err, n.Load())
 	}
 
 	// the versions: at once, and said
 	got = nil
 	n = tries(t, try{err: &tcp.IncompatibleError{}})
-	if err := c.Dial(context.Background(), d, false, ev); err == nil || n.Load() != 1 || got[len(got)-1] != DialIncompatible {
+	if err := c.Dial(context.Background(), d, ev); err == nil || n.Load() != 1 || got[len(got)-1] != DialIncompatible {
 		t.Fatalf("incompatible: %v %d %v", err, n.Load(), got)
 	}
 
 	// declined: at once, nothing said
 	got = nil
 	tries(t, try{err: tcp.ErrDeclined})
-	if err := c.Dial(context.Background(), d, false, ev); !errors.Is(err, tcp.ErrDeclined) || got[len(got)-1] == DialFailed {
+	if err := c.Dial(context.Background(), d, ev); !errors.Is(err, tcp.ErrDeclined) || got[len(got)-1] == DialFailed {
 		t.Fatalf("declined: %v %v", err, got)
 	}
 
@@ -300,7 +294,7 @@ func TestDialTries(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	tries(t, try{err: failure})
 	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
-	if err := c.Dial(ctx, d, false, ev); !errors.Is(err, context.Canceled) {
+	if err := c.Dial(ctx, d, ev); !errors.Is(err, context.Canceled) {
 		t.Fatalf("given up: %v", err)
 	}
 
@@ -308,19 +302,19 @@ func TestDialTries(t *testing.T) {
 	ctx, cancel = context.WithCancel(context.Background())
 	tries(t, try{hold: true})
 	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
-	if err := c.Dial(ctx, d, false, ev); !errors.Is(err, context.Canceled) {
+	if err := c.Dial(ctx, d, ev); !errors.Is(err, context.Canceled) {
 		t.Fatalf("given up while dialling: %v", err)
 	}
 }
 
 func TestDialAllEdges(t *testing.T) {
 	var c Calls
-	if err := c.DialAll(context.Background(), nil, nil, nil, func(DialEvent) {}); err == nil {
+	if err := c.DialAll(context.Background(), nil, nil, func(DialEvent) {}); err == nil {
 		t.Fatal("no device called")
 	}
 	tries(t, try{})
 	connected := false
-	if err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1"}}, []bool{false}, nil, func(e DialEvent) {
+	if err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1"}}, nil, func(e DialEvent) {
 		connected = connected || e.Step == DialConnected
 	}); err != nil || !connected {
 		t.Fatalf("one device: %v", err)
@@ -329,7 +323,7 @@ func TestDialAllEdges(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	tries(t, try{hold: true, err: errors.New("x")})
 	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
-	if err := c.DialAll(ctx, []contacts.Device{{Host: "201::1"}, {Host: "201::2"}}, []bool{false, false}, nil, func(DialEvent) {}); !errors.Is(err, context.Canceled) {
+	if err := c.DialAll(ctx, []contacts.Device{{Host: "201::1"}, {Host: "201::2"}}, nil, func(DialEvent) {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("given up: %v", err)
 	}
 	// another came up all the same: hung up

@@ -36,7 +36,7 @@ func (l *loopback) ListenUDP(int) (net.PacketConn, error) {
 func newServer(t *testing.T, mod func(*Config)) (*Server, *loopback) {
 	t.Helper()
 	nw := &loopback{}
-	cfg := Config{Network: nw, Service: "phone", Name: "Phone", Codec: "amrnb", App: "test-gw", Card: []byte("BEGIN:VCARD")}
+	cfg := Config{Network: nw, Service: "phone", Name: "Phone", Codec: "amrnb", Card: []byte("BEGIN:VCARD")}
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -107,13 +107,13 @@ func request(t *testing.T, s *Server) *Request {
 	}
 }
 
-func TestPresence(t *testing.T) {
+// Asked whether it is there (PING, before protocol 25), it says nothing.
+func TestNoPresence(t *testing.T) {
 	_, nw := newServer(t, nil)
 	c := dial(t, nw, "PING\n")
 	c.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-	l, err := c.br.ReadString('\n')
-	if err != nil || l != fmt.Sprintf("PONG test-gw %d\n", tcp.ProtocolVersion) {
-		t.Fatalf("presence %q %v", l, err)
+	if l, err := c.br.ReadString('\n'); err != io.EOF || l != "" {
+		t.Fatalf("answered %q %v", l, err)
 	}
 }
 

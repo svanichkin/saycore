@@ -104,12 +104,20 @@ func started(t *testing.T) *loopback {
 // relayAnswering is a dial to a relay that answers reply to what it is
 // asked.
 func relayAnswering(reply string) func(string, int) (net.Conn, error) {
+	return relayHearing(reply, nil)
+}
+
+// relayHearing is relayAnswering, told of each ask (nil: not).
+func relayHearing(reply string, heard func(ask string)) func(string, int) (net.Conn, error) {
 	return func(string, int) (net.Conn, error) {
 		ours, its := net.Pipe()
 		go func() {
 			x := cosign.NewConn(its)
 			defer x.Close()
-			if _, err := x.ReadControl(context.Background()); err == nil {
+			if b, err := x.ReadControl(context.Background()); err == nil {
+				if heard != nil {
+					heard(string(b))
+				}
 				_ = x.WriteControl([]byte(reply))
 			}
 		}()

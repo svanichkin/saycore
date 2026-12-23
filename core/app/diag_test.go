@@ -44,7 +44,7 @@ func TestRelayAnswers(t *testing.T) {
 				return nil, errors.New("no route")
 			}
 			return fakeRelay(c.reply), nil
-		}, "200::1")
+		})
 		cancel()
 		if (err == nil) != c.ok {
 			t.Errorf("%s: %v", name, err)

@@ -16,6 +16,7 @@ import (
 type fakeLine struct {
 	after  time.Duration
 	err    error // nil: answers
+	away   bool  // not there: not reached at once
 	mu     sync.Mutex
 	given  bool // its dial was given up while it rang
 	hungUp bool // answered, then hung up by us
@@ -26,6 +27,9 @@ func fakeLines(t *testing.T, lines map[string]*fakeLine) {
 	t.Cleanup(func() { signal = old })
 	signal = func(_ *Calls, ctx context.Context, host string, _ int, ringing func()) (func() error, <-chan struct{}, func() bool, error) {
 		l := lines[host]
+		if l.away {
+			return nil, nil, nil, errors.New("no route")
+		}
 		ringing()
 		select {
 		case <-ctx.Done():
@@ -68,7 +72,7 @@ func TestDialAllFirstAnswers(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		cancel() // the call talked a while, then hung up by us
 	}()
-	err := c.DialAll(ctx, []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}, {Host: "201::3", Port: 7777}}, []bool{false, false, false}, nil, func(e DialEvent) {
+	err := c.DialAll(ctx, []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}, {Host: "201::3", Port: 7777}}, nil, func(e DialEvent) {
 		mu.Lock()
 		defer mu.Unlock()
 		steps = append(steps, e.Step)
@@ -111,7 +115,7 @@ func TestDialAllNoneAnswers(t *testing.T) {
 		"201::2": {after: 30 * time.Millisecond, err: tcp.ErrDeclined},
 	})
 	var c Calls
-	err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, []bool{false, false}, nil, func(e DialEvent) {
+	err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, nil, func(e DialEvent) {
 		if e.Step == DialConnected || e.Step == DialFailed {
 			t.Errorf("heard %v", e.Step)
 		}
@@ -121,25 +125,46 @@ func TestDialAllNoneAnswers(t *testing.T) {
 	}
 }
 
-// A woken device's own ring is told to its wake (rang): the phone's Say
-// rang there, no push wanted; another device's ring is not its.
+// Each device's own ring is told to its wake (rang: awake, no push wanted),
+// not another's; one called no more is not woken.
 func TestDialAllRangToWake(t *testing.T) {
+	quick(t)
+	wakeFor = time.Minute
 	fakeLines(t, map[string]*fakeLine{
-		"201::1": {after: 10 * time.Millisecond, err: tcp.ErrDeclined},
-		"201::2": {after: 10 * time.Millisecond, err: tcp.ErrDeclined},
+		"201::1": {after: 50 * time.Millisecond, err: tcp.ErrDeclined},
+		"201::2": {away: true},
 	})
 	var c Calls
-	got := make(chan int, 2)
-	wake := func(i int, rang <-chan struct{}) {
+	rung, over := make(chan int, 2), make(chan int, 2)
+	wake := func(ctx context.Context, i int, rang <-chan struct{}) {
 		select {
 		case <-rang:
-			got <- i
-		case <-time.After(time.Second):
-			got <- -1
+			rung <- i
+		case <-ctx.Done():
+			over <- i
 		}
 	}
-	c.DialAll(context.Background(), []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, []bool{false, true}, wake, func(DialEvent) {})
-	if i := <-got; i != 1 {
-		t.Fatalf("the woken phone's wake heard %d", i)
+	// Declined on the one: the other, not reached, is called no more.
+	start := time.Now()
+	err := c.DialAll(context.Background(), []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, wake, func(DialEvent) {})
+	if !errors.Is(err, tcp.ErrDeclined) || time.Since(start) > 10*time.Second {
+		t.Fatalf("%v after %v", err, time.Since(start))
+	}
+	if i, j := <-rung, <-over; i != 0 || j != 1 {
+		t.Fatalf("rang %d, over %d", i, j)
+	}
+}
+
+// One declined, another ringing: it rings on, and answers.
+func TestDialAllRingsOn(t *testing.T) {
+	fakeLines(t, map[string]*fakeLine{
+		"201::1": {after: 30 * time.Millisecond, err: tcp.ErrNoAnswer},
+		"201::2": {after: 200 * time.Millisecond},
+	})
+	var c Calls
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := c.DialAll(ctx, []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, nil, func(DialEvent) {}); err != nil {
+		t.Fatal(err)
 	}
 }

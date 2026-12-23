@@ -97,15 +97,11 @@ func answer(reply string) func(*cosign.Conn) {
 func TestAsk(t *testing.T) {
 	ctx := context.Background()
 	var got message
-	addrs, err := Which(ctx, relayDoing(&got, answer(`{"op":"ok","addrs":["201::1"]}`)), "200::1", []string{"201::1", "201::2"})
-	if err != nil || len(addrs) != 1 || got.Op != "which" ||
-		!work.Check("200::1", "which", got.Minute, got.Nonce, time.Now(), work.Bits) { // as the relay checks it
-		t.Fatalf("which: %v %v %+v", addrs, err, got)
+	if err := Ping(ctx, relayDoing(&got, answer(`{"op":"ok"}`))); err != nil || got.Op != "ping" || got.Nonce != 0 {
+		t.Fatalf("ping: %v %+v", err, got)
 	}
-	if addrs, err := Which(ctx, nil, "200::1", nil); addrs != nil || err != nil {
-		t.Fatal("asked about none")
-	}
-	if err := Wake(ctx, relayDoing(&got, answer(`{"op":"ok"}`)), "200::1", "201::1", nil); err != nil || got.Op != "wake" || got.To != "201::1" || len(got.Data) != 16 {
+	if err := Wake(ctx, relayDoing(&got, answer(`{"op":"ok"}`)), "200::1", "201::1", nil); err != nil || got.Op != "wake" || got.To != "201::1" || len(got.Data) != 16 ||
+		!work.Check("200::1", "wake", got.Minute, got.Nonce, time.Now(), work.Bits) { // as the relay checks it
 		t.Fatalf("wake: %v %+v", err, got)
 	}
 	if err := Register(ctx, relayDoing(&got, answer(`{"op":"ok"}`)), "apns", "tok", true); err != nil || got.Op != "register" || !got.Sandbox {

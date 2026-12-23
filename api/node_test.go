@@ -244,14 +244,14 @@ func TestPhotoAndPortrait(t *testing.T) {
 }
 
 func TestDemo(t *testing.T) {
-	if Demo("200::9", nil) == nil {
+	if Demo("200::9") == nil {
 		t.Fatal("a demo with no data")
 	}
 	configure(t)
 	if _, err := StartApp("Mac", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := Demo("200::9", func(string) bool { return true }); err != nil || Address() != "200::9" {
+	if err := Demo("200::9"); err != nil || Address() != "200::9" {
 		t.Fatal(err)
 	}
 	DemoCall(true)

@@ -85,19 +85,18 @@ func serverHandleIncoming(conn net.Conn, owner *callOwner, nameOf func(host stri
 	if ra := conn.RemoteAddr(); ra != nil {
 		rem = ra.String()
 	}
-	if err == nil && answerPing(conn, line) {
-		return // whether we are here (presence.go): no call
-	}
 	logs.LogV("[p2p] incoming from %s", rem)
 	if err != nil {
 		log.Printf("[p2p] handshake read err from %s: %v", rem, err)
 		return
 	}
 	conn.SetDeadline(time.Time{})
-	peer := PeerInfo{Name: "unknown", Proto: 1, Min: 1, Legacy: true}
-	if rest, ok := strings.CutPrefix(line, "HELLO "); ok {
-		peer = parseHello(rest)
+	rest, ok := strings.CutPrefix(line, "HELLO ")
+	if !ok { // not a call: not a word in answer, so nobody asks whether we are here (protocol 25)
+		logs.LogV("[p2p] not a call from %s", rem)
+		return
 	}
+	peer := parseHello(rest)
 	peerName := peer.Name
 	logs.LogV("[p2p] handshake: HELLO from=%q raw=%q", peerName, strings.TrimSpace(line))
 	// The caller's name in our contacts, if it is there.

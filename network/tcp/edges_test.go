@@ -175,9 +175,6 @@ func TestMediaAside(t *testing.T) {
 	a, _ := net.Pipe()
 	startMediaAside(a, "x", func() (MediaSession, error) { return nil, errors.New("no speaker") })()
 	startMediaAside(a, "x", func() (MediaSession, error) { return nil, nil })()
-	if Probe("h", 1, nil, time.Second) {
-		t.Fatal("probed with no dialer")
-	}
 }
 
 func TestAwaitAnswerEdges(t *testing.T) {

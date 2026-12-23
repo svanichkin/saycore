@@ -22,8 +22,8 @@ Anything else can be too.
   terminal), the voice (AMR-NB, Opus, G.722) with the system's echo
   cancellation, a send rate that follows the path.
 - **Chat and files** during a call: a file offered is taken or declined, and either side can stop it.
-- **Contacts**: the system's address book or a folder of vCards, who is
-  online, the calls made to them (`core/app`).
+- **Contacts**: the system's address book or a folder of vCards, the
+  calls made to them (`core/app`).
 - **What a screen needs to draw a call**: the figures under the views, the
   ping, the pictures of both sides. How it looks is the app's.
 
@@ -36,7 +36,7 @@ its menus, their words in 40 languages, its rings).
 | Package | What it is |
 | --- | --- |
 | `api` | The one door: settings, start, the address book's data, calls, chat, video, colours. Plain types where a phone binds it, so `gomobile` binds it as is. |
-| `core/...` | Calls, the data an app shows (`core/app`: the address book, who is online, the calls made to it, the diagnostics), chat, call state, the screen's contract. |
+| `core/...` | Calls, the data an app shows (`core/app`: the address book, the calls made to it, the diagnostics), chat, call state, the screen's contract. |
 | `network/...` | The node, the transport, the handshake and control (`tcp`), the media (`udp`) and its datagrams' format (`datagram`), the push relay. |
 | `gate` | The service side of a call: a program that answers Say calls (a gateway to the phone network, a voice menu). No devices, no cgo. |
 | `codec` | The video frames: cells and pixels. |
@@ -63,7 +63,7 @@ err := api.Configure(&api.Settings{
 	Menu:       "say.conf", // the settings beside it (the contacts', the network's)
 })
 api.SetScreen(myScreen) // where calls are shown (api.Screen)
-app, _ := api.StartApp("Phone", redraw) // the data: the address book, who is online
+app, _ := api.StartApp("Phone", redraw) // the data: the address book, the calls
 api.Start()             // the node
 defer api.Stop()
 api.WaitOnline(ctx, 30*time.Second)
@@ -136,7 +136,8 @@ voice) has a protocol version, `ProtocolVersion` in `network/tcp/hello.go`,
 with its history beside it. A change to it is a new version. Peers older
 than `MinProtocolVersion` are refused (24: a file in the chat is offered
 first and goes only once the peer takes it, and either side can stop it;
-a peer of 23 would send its files unasked).
+a peer of 23 would send its files unasked). Nobody is told whether Say runs
+at an address (25): a connection that is not a call gets no answer.
 
 ## License
 

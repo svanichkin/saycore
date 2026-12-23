@@ -80,9 +80,9 @@ Other replies:
 
 - `INCOMPATIBLE …` (the line has the service's fields) to a caller whose
   version it cannot talk to (`proto` below 23), and close.
-- A presence probe, the line `PING`, is answered with
-  `PONG <app> <protocol>` and the connection closed: that is how Say shows a
-  contact online.
+- Anything that is not a `HELLO` or an `ACCOUNT` request gets no answer, and
+  the connection is closed. (`PING`, by which Say before protocol 25 asked
+  who was online, is gone.)
 - A `HELLO` without `dial=`, from an older Say or a call to the service as
   to a person, is refused: `DECLINED … code=400 reason=nothing%20to%20dial`.
 

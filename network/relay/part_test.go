@@ -32,7 +32,7 @@ func TestSetAddress(t *testing.T) {
 	t.Setenv("SAY_RELAY", "")
 	defer SetAddress("", "")
 	dial := func(string, int) (net.Conn, error) { t.Fatal("dialled"); return nil, nil }
-	if _, err := Which(t.Context(), dial, "200:1::1", []string{"200:1::2"}); !errors.Is(err, ErrUnavailable) || There() {
+	if err := Ping(t.Context(), dial); !errors.Is(err, ErrUnavailable) || There() {
 		t.Fatal("a relay from nothing", err)
 	}
 	s, k := seal(t, []byte("[200:1::9]:9"))

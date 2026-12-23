@@ -1,6 +1,6 @@
 // Package app is Say's data as an app works with it, no interface in it:
-// the address book (contacts.Store reads and writes it), who of its devices
-// is there (presence.go), how Say is connected, the relay too
+// the address book (contacts.Store reads and writes it), how Say is
+// connected, the relay too
 // (diag.go), the calls made to the book's devices (calls.go). What changes
 // is told (New's changed); what an app shows of it, and how, is the app's.
 package app
@@ -19,7 +19,7 @@ import (
 	"github.com/svanichkin/saycore/network/relay"
 )
 
-// App is the address book, who of it is there, and the calls made to it.
+// App is the address book and the calls made to it.
 type App struct {
 	store   *contacts.Store
 	changed func() // told after every change an app may show
@@ -29,20 +29,6 @@ type App struct {
 	calling context.CancelFunc
 	events  Events
 
-	online map[string]bool // the devices whose Say answered last time, by host (presence.go)
-	asked  map[string]bool // the devices asked last time
-	// phones are the devices the relay wakes (presence.go): there, if
-	// asleep, as the ones that answer; phonesKnown when it answered about
-	// each (asked again phonesAgain later); phonesAt when it was asked
-	// without an answer.
-	phones      map[string]bool
-	phonesKnown map[string]time.Time
-	// phonesTried: the relay was asked about them, whether it answered or
-	// not; phonesAsking: it is being asked now.
-	phonesTried  map[string]bool
-	phonesAsking bool
-	presenceFrom time.Time // when who is online was first asked (Say started)
-	phonesAt     time.Time
 	// relayDial dials the relay over Yggdrasil (nil: the node not up yet).
 	relayDial relay.DialFunc
 	// How Say is connected (diag.go): the node's peers (-1: not told yet),
@@ -54,8 +40,6 @@ type App struct {
 	relayAt    time.Time
 	relayCheck int
 	push       int
-	// presenceKick asks now, not at the next round (askPresenceSoon).
-	presenceKick chan struct{}
 }
 
 // New opens the address book the settings at configPath name (contactsDir,
@@ -67,17 +51,11 @@ func New(configPath, contactsDir, self, kind string, port int, changed func()) *
 	if changed == nil {
 		changed = func() {}
 	}
-	a := &App{peers: -1, changed: changed, presenceKick: make(chan struct{}, 1)}
+	a := &App{peers: -1, changed: changed}
 	if err := ghost.Load(strings.TrimSuffix(configPath, filepath.Ext(configPath)) + "-ghost.json"); err != nil {
 		log.Printf("[ghost] the voices: %v", err)
 	}
-	a.store = contacts.NewStore(contacts.SettingsPath(configPath), ExpandHome(contactsDir), kind, port, func() {
-		a.changed()
-		a.askPresenceSoon() // the contacts came or changed: who of them is there
-	})
-	if relay.There() {
-		a.phones = a.store.Phones() // as the relay told before; asked again
-	}
+	a.store = contacts.NewStore(contacts.SettingsPath(configPath), ExpandHome(contactsDir), kind, port, func() { a.changed() })
 	if self != "" {
 		a.store.SetSelf(self)
 	}

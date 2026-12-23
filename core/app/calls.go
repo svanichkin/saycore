@@ -137,8 +137,8 @@ func dialWay(w Way, inGhost bool) (done func()) {
 }
 
 // CallPerson calls the person's devices at once, the way w (kept for each
-// address), in ghost mode if its switch is on for them (PersonGhost): not
-// this device, nor one not there; the first to answer is the call.
+// address), in ghost mode if its switch is on for them (PersonGhost); the
+// first to answer is the call.
 func (a *App) CallPerson(uid string, w Way) {
 	ds := a.Callable(uid)
 	a.mu.Lock()
@@ -169,8 +169,17 @@ func (a *App) dialNoted(ctx context.Context, dial func(ctx context.Context, ds [
 	return err
 }
 
-// Callable are the person's devices a call goes to: not this device, nor
-// one asked and not there.
+// CanCall reports whether a call can go to host: it is not this device, and
+// we are on the network. Whether it is there, only the call tells.
+func (a *App) CanCall(host string) bool {
+	self := a.store.Snapshot().Self
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return host != self && !a.cutOff()
+}
+
+// Callable are the person's devices a call goes to: all but this one, and
+// none while we are off the network (CanCall).
 func (a *App) Callable(uid string) []contacts.Device {
 	sn := a.store.Snapshot()
 	p := sn.ByUID(uid)
@@ -179,7 +188,7 @@ func (a *App) Callable(uid string) []contacts.Device {
 	}
 	var ds []contacts.Device
 	for _, d := range p.Devices {
-		if d.Host != sn.Self && !a.DeviceOffline(d.Host) {
+		if a.CanCall(d.Host) {
 			ds = append(ds, d)
 		}
 	}

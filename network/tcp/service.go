@@ -238,15 +238,6 @@ func ServiceLine(verb, name, svc, codec string, more ...string) string {
 	return verb + " " + strings.ReplaceAll(name, "\t", " ") + "\t" + f + "\n"
 }
 
-// PresenceReply answers a presence probe (PING, presence.go) for app; ""
-// if line is not one.
-func PresenceReply(line, app string) string {
-	if strings.TrimSpace(line) != pingLine {
-		return ""
-	}
-	return fmt.Sprintf("%s %s %d\n", pongLine, helloToken(app), ProtocolVersion)
-}
-
 // Pong answers the payload of a keepalive ping, reporting no loss; nil for
 // a malformed ping.
 func Pong(ping []byte) []byte {

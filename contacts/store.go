@@ -3,7 +3,6 @@ package contacts
 import (
 	"errors"
 	"log"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -489,41 +488,6 @@ func (s *Store) Ghost(host string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.book.ghost[host]
-}
-
-// SetPhones keeps which addresses are phones the relay wakes (true), and
-// forgets the ones that are not.
-func (s *Store) SetPhones(ph map[string]bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	changed := false
-	for host, phone := range ph {
-		if s.settings.Phones[host] == phone {
-			continue
-		}
-		changed = true
-		if !phone {
-			delete(s.settings.Phones, host)
-			continue
-		}
-		if s.settings.Phones == nil {
-			s.settings.Phones = map[string]bool{}
-		}
-		s.settings.Phones[host] = true
-	}
-	if !changed {
-		return
-	}
-	if err := s.settings.Save(); err != nil {
-		log.Printf("[contacts] settings: %v", err)
-	}
-}
-
-// Phones are the addresses kept by SetPhones.
-func (s *Store) Phones() map[string]bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return maps.Clone(s.settings.Phones)
 }
 
 // VoiceCall reports whether calls with host were last voice calls.

@@ -98,11 +98,16 @@ import (
 //	   either side stops it while it goes (frameFileCancel, frameFileResult
 //	   3); a peer of 23 would send its files unasked: 24 is the oldest
 //	   talked to
+//	25 nobody is told whether Say runs here: PING (16) is no more, and a
+//	   first line that is not HELLO gets no answer; a call goes to every
+//	   device of a person, whether one is there shows only in it. A peer of
+//	   24 takes one of 25 for not there (it asks by PING), and is still
+//	   talked to
 //
 // Peers from MinProtocolVersion on are accepted: the video formats of
 // older ones are gone.
 const (
-	ProtocolVersion    = 24
+	ProtocolVersion    = 25
 	MinProtocolVersion = 24
 )
 

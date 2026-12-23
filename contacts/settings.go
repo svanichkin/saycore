@@ -31,9 +31,6 @@ type Settings struct {
 	// Voice are the addresses called last without video (a voice call):
 	// that way is chosen first next time.
 	Voice map[string]bool `json:"voice,omitempty"`
-	// Phones are the addresses the relay said it wakes: known at the next
-	// start before it can be asked.
-	Phones map[string]bool `json:"phones,omitempty"`
 	// Welcomed: the first start's steps are done (our card chosen or
 	// made, who gets our picture); until then Say's menu is those steps.
 	Welcomed bool `json:"welcomed,omitempty"`

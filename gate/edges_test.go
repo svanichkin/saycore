@@ -85,7 +85,7 @@ func TestListenFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.cfg.Name != "phone" || s.cfg.App != "gate" {
+	if s.cfg.Name != "phone" {
 		t.Fatalf("the defaults: %+v", s.cfg)
 	}
 	// An accept and a read that fail once: logged, and on (not stopped).

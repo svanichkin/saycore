@@ -56,8 +56,6 @@ type Config struct {
 	Service string
 	// Name is the name callers see; "" is Service.
 	Name string
-	// App is what presence probes are told ("sipway 1.0"); "" is "gate".
-	App string
 	// Codec is the codec of the voice the service sends ("amrnb").
 	Codec string
 	// Card, if any, is a vCard sent to callers after the answer.
@@ -118,9 +116,6 @@ func Listen(cfg Config) (*Server, error) {
 	}
 	if cfg.Name == "" {
 		cfg.Name = cfg.Service
-	}
-	if cfg.App == "" {
-		cfg.App = "gate"
 	}
 	if cfg.DecideTimeout <= 0 {
 		cfg.DecideTimeout = 20 * time.Second
@@ -241,11 +236,6 @@ func (s *Server) handshake(conn net.Conn) {
 	conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	first, err := account.ReadLine(br)
 	if err != nil {
-		conn.Close()
-		return
-	}
-	if r := tcp.PresenceReply(first, s.cfg.App); r != "" {
-		io.WriteString(conn, r)
 		conn.Close()
 		return
 	}

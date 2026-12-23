@@ -21,27 +21,25 @@ const built = true // the talking is in this build
 
 // message is the relay's (relay's server.go).
 type message struct {
-	Op       string   `json:"op"`
-	Platform string   `json:"platform,omitempty"`
-	Token    string   `json:"token,omitempty"`
-	Sandbox  bool     `json:"sandbox,omitempty"`
-	To       string   `json:"to,omitempty"`
-	Data     string   `json:"data,omitempty"`
-	Addrs    []string `json:"addrs,omitempty"`
-	Minute   int64    `json:"minute,omitempty"`
-	Nonce    uint64   `json:"nonce,omitempty"`
-	Error    string   `json:"error,omitempty"`
+	Op       string `json:"op"`
+	Platform string `json:"platform,omitempty"`
+	Token    string `json:"token,omitempty"`
+	Sandbox  bool   `json:"sandbox,omitempty"`
+	To       string `json:"to,omitempty"`
+	Data     string `json:"data,omitempty"`
+	Minute   int64  `json:"minute,omitempty"`
+	Nonce    uint64 `json:"nonce,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
-// ask sends m to the relay (with its work, made for self: our address,
-// for which and wake)
+// ask sends m to the relay (a wake with its work, made for self: our address)
 // and waits for the answer, signing on the way what the relay asks Say to.
 func ask(ctx context.Context, dial DialFunc, self string, m message) (message, error) {
 	host, port := where()
 	if host == "" {
 		return message{}, ErrUnavailable
 	}
-	if m.Op == "which" || m.Op == "wake" {
+	if m.Op == "wake" {
 		m.Minute, m.Nonce = work.Find(self, m.Op, time.Now(), work.Bits) // the relay's work (sayproto)
 	}
 	c, err := dial(host, port)
@@ -82,13 +80,11 @@ func ask(ctx context.Context, dial DialFunc, self string, m message) (message, e
 	}
 }
 
-// Which is those of addrs the relay can wake (phones registered there).
-func Which(ctx context.Context, dial DialFunc, self string, addrs []string) ([]string, error) {
-	if len(addrs) == 0 {
-		return nil, nil
-	}
-	r, err := ask(ctx, dial, self, message{Op: "which", Addrs: addrs})
-	return r.Addrs, err
+// Ping asks the relay whether it is there: any answer is one, a refusal too
+// (Refused: a relay that knows no ping).
+func Ping(ctx context.Context, dial DialFunc) error {
+	_, err := ask(ctx, dial, "", message{Op: "ping"})
+	return err
 }
 
 // Wake asks the relay to wake to (a phone) for our call. The push carries

@@ -1,5 +1,4 @@
-// Say's data for the app (core/app): the address book, who of it is
-// there, the calls made to it, the diagnostics. No interface in it: the
+// Say's data for the app (core/app): the address book, the calls made to it, the diagnostics. No interface in it: the
 // app shows it its own way and hears what changed (StartApp's changed, and
 // core/app's App.SetEvents: a call to the book dialled, where it is, over).
 package api
@@ -42,9 +41,8 @@ var (
 )
 
 // StartApp makes Say's data, once, from Configure's settings (Menu: where
-// they are kept, Contacts, Port): who of the contacts is online asked now
-// and then, the cards given in calls, once the node is started too (Start,
-// before it or after). kind is this device's label as Say puts it on our
+// they are kept, Contacts, Port): the cards given in calls, the relay asked
+// now and then, once the node is started too (Start, before it or after). kind is this device's label as Say puts it on our
 // card, in the app's words ("Телефон"); changed is told after every change
 // an app may show (nil: none). The data made (core/app's App), or the
 // ones made before.
@@ -63,8 +61,8 @@ func StartApp(kind string, changed func()) (*coreapp.App, error) {
 
 // appOnline puts the data on the node, once both are there (StartApp and
 // Start, in either order): our address on it, the relay for waking phones,
-// the peers it has, the cards given in calls, who of the contacts is
-// online asked now and then.
+// the peers it has, the cards given in calls, the relay asked now and then
+// whether it is there.
 func appOnline() {
 	t, err := transport()
 	if err != nil {
@@ -88,14 +86,12 @@ func appOnline() {
 	tcp.SetCards(a.Store().MyCardFor, a.TakeCard)
 	go watchNetwork(ctx, a, t)
 	go func() {
-		// Asked once the node has found the network: before, every
-		// contact would look offline.
-		if t.WaitReady(ctx, onlineWait) != nil && ctx.Err() != nil {
+		// Asked once the node has found the network: before, it would
+		// look not there.
+		if t.WaitReady(ctx, readyWait) != nil && ctx.Err() != nil {
 			return
 		}
-		a.WatchPresence(ctx, func(host string, port int, wait time.Duration) bool {
-			return tcp.Probe(host, port, t.DialTCP, wait)
-		})
+		a.WatchRelay(ctx)
 	}()
 	a.Changed() // the screens shown before the data was made show it now
 }
@@ -120,8 +116,8 @@ func watchNetwork(ctx context.Context, a *coreapp.App, t network.Transport) {
 	}
 }
 
-// onlineWait: who is online is asked once the node is up, or after so long.
-const onlineWait = 30 * time.Second
+// readyWait: the relay is asked once the node is up, or after so long.
+const readyWait = 30 * time.Second
 
 // openApp makes the data (made false: it was made before).
 func openApp(kind string, changed func()) (a *coreapp.App, made bool, err error) {
@@ -163,9 +159,8 @@ func TheApp() (*coreapp.App, error) {
 }
 
 // Demo is the data (StartApp's) with no network under it, as for
-// screenshots: this device at self, the contacts online as online says
-// (asked once), nothing called.
-func Demo(self string, online func(host string) bool) error {
+// screenshots: this device at self, nothing called.
+func Demo(self string) error {
 	a, err := TheApp()
 	if err != nil {
 		return err
@@ -176,15 +171,14 @@ func Demo(self string, online func(host string) bool) error {
 	mu.Unlock()
 	a.SetPeers(1)
 	a.SetDial(func(context.Context, []contacts.Device) error { return nil })
-	a.AskPresence(func(host string, _ int) bool { return online(host) })
 	return nil
 }
 
-// directFirst is how long a phone seen awake is called before it is woken.
+// directFirst is how long a device is called before it is woken.
 const directFirst = 2 * time.Second
 
-// useDial makes a's calls (one device, or a person's at once): a phone
-// asleep woken by the relay first, as Say's (core.Calls; taking calls,
+// useDial makes a's calls (one device, or a person's at once): each device
+// woken by the relay meanwhile, as Say's (core.Calls; taking calls,
 // ListenOn, made them).
 func useDial(a *coreapp.App) {
 	a.SetDial(func(ctx context.Context, ds []contacts.Device) error {
@@ -195,24 +189,18 @@ func useDial(a *coreapp.App) {
 		notePeer(ds[0].Host)
 		defer noteDial(nil)
 		dialStatus(a, core.DialEvent{Step: core.DialCalling, Target: core.PeerAddr(ds[0].Host, ds[0].Port), Attempt: 1})
-		woken := a.ToWake(ctx, ds) // each phone asleep woken by the relay
 		self := a.Store().Snapshot().Self
-		// Either the call itself or the wake: a phone whose Say answered
-		// lately is called first, and woken only if its call does not ring
-		// there by then (its Say put to sleep since).
-		wake := func(i int, rang <-chan struct{}) {
-			if a.Answered(ds[i].Host) {
-				select {
-				case <-rang:
-					return
-				case <-ctx.Done():
-					return
-				case <-time.After(directFirst):
-				}
+		// Either the call itself or the wake: a device awake rings by its own
+		// call, one whose call does not ring by directFirst is woken.
+		wake := func(ctx context.Context, i int, rang <-chan struct{}) {
+			select {
+			case <-rang:
+			case <-ctx.Done():
+			case <-time.After(directFirst):
+				c.Wake(ctx, self, ds[i].Host)
 			}
-			c.Wake(ctx, self, ds[i].Host)
 		}
-		return c.DialAll(ctx, ds, woken, wake, func(e core.DialEvent) { dialStatus(a, e) })
+		return c.DialAll(ctx, ds, wake, func(e core.DialEvent) { dialStatus(a, e) })
 	})
 }
 
@@ -245,7 +233,7 @@ func dialStatus(a *coreapp.App, e core.DialEvent) {
 // err): the line busy, the call declined or unanswered.
 func NotTaken(err error) bool { return core.NotTaken(err) }
 
-// stopApp stops asking who is online (Stop).
+// stopApp takes the data off the node (Stop).
 func stopApp() {
 	appMu.Lock()
 	defer appMu.Unlock()

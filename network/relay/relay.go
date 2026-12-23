@@ -1,12 +1,13 @@
 // Package relay is Say's side of the relay that wakes phones
-// (github.com/svanichkin/relay, on Flux, reached over Yggdrasil): which of
-// some addresses are phones a push wakes (Which), and waking one before
-// it is called (Wake). The relay makes the push's provider token with Say:
+// (github.com/svanichkin/relay, on Flux, reached over Yggdrasil): a device
+// is woken as it is called (Wake: one with no phone registered there is left
+// alone), and the relay asked whether it is there (Ping). Which addresses
+// are phones is not asked. The relay makes the push's provider token with Say:
 // while a wake is answered it may ask Say to sign one with Say's part of
 // the push keys (keyvault), sealed into official builds.
 //
 // The talking needs keyvault's cryptography, built only with -tags nobignum
-// (client.go); without it Which and Wake say ErrUnavailable (stub.go).
+// (client.go); without it they say ErrUnavailable (stub.go).
 package relay
 
 import (

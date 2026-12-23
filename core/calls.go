@@ -141,10 +141,11 @@ type DialEvent struct {
 	Err     error
 }
 
-// A phone asleep (the relay wakes it) is woken as it is called, and
-// dialled until wakeFor has passed, a try at most every wakeGap: a phone
-// takes some seconds to wake, start Say and find its routes. Between two
-// tries of a call made, retryStep more each time; a call on the command
+// Whether a device is there shows only in a call to it, so all are called
+// one way: dialled until wakeFor has passed, a try at most every wakeGap,
+// and woken by the relay meanwhile (a phone takes some seconds to wake,
+// start Say and find its routes). Between two tries of a call made,
+// retryStep more each time; a call on the command
 // line redialled after redialFirst, twice longer each time, up to
 // redialMost. (The waits: a test's own, shorter.)
 var (
@@ -172,7 +173,7 @@ func (c *Calls) Wake(ctx context.Context, self, host string) {
 			conn, err := c.t.DialTCP(host, port)
 			reached = err == nil
 			return conn, err
-		}, self, host, network.KeyOf(host)) // who calls sealed for it, its key known (seen online once)
+		}, self, host, network.KeyOf(host)) // who calls sealed for it, its key known (a session with it once)
 		if err == nil {
 			log.Printf("[relay] %s woken in %v", host, time.Since(start).Round(time.Millisecond))
 			return
@@ -192,8 +193,14 @@ func (c *Calls) Wake(ctx context.Context, self, host string) {
 	}
 }
 
+// errNotThere: the device was not reached for wakeFor: a call unanswered.
+var errNotThere = fmt.Errorf("not there: %w", tcp.ErrNoAnswer)
+
+// saidNo reports whether the device was there and did not take the call.
+func saidNo(err error) bool { return NotTaken(err) && !errors.Is(err, errNotThere) }
+
 // NotTaken reports whether a call was not taken there: the line busy, the
-// call declined or unanswered. No redial.
+// call declined or unanswered (one not reached, too). No redial.
 func NotTaken(err error) bool {
 	return errors.Is(err, tcp.ErrPeerBusy) || errors.Is(err, tcp.ErrDeclined) || errors.Is(err, tcp.ErrNoAnswer)
 }
@@ -235,13 +242,12 @@ func (c *Calls) dial(ctx context.Context, host string, port int, ringing func())
 	}
 }
 
-// Dial makes a call (the home screen's): a few tries while the line cannot
-// be reached (woken: a phone waking up, tried until wakeFor has passed),
-// then the call until either side hangs up or it drops; no redial. ctx
-// ends it at any time.
-func (c *Calls) Dial(ctx context.Context, d contacts.Device, woken bool, ev func(DialEvent)) error {
+// Dial makes a call (the home screen's) to one device: tried until wakeFor
+// has passed while it cannot be reached, then the call until either side
+// hangs up or it drops; no redial. ctx ends it at any time.
+func (c *Calls) Dial(ctx context.Context, d contacts.Device, ev func(DialEvent)) error {
 	target := PeerAddr(d.Host, d.Port)
-	res, err := c.connect(ctx, d, woken, ev)
+	res, err := c.connect(ctx, d, ev)
 	if err != nil {
 		failed(err, target, ev)
 		return err
@@ -249,33 +255,44 @@ func (c *Calls) Dial(ctx context.Context, d contacts.Device, woken bool, ev func
 	return talk(ctx, res, target, ev)
 }
 
-// DialAll calls a person's devices at once (woken[i]: device i a phone
-// waking up, wake(i, rang) wakes it: rang closed once its own dial rings
-// there, a woken phone's Say awake then and no push wanted; wake nil: none
-// is woken here): each dialled as Dial dials one, the first to answer is the
+// DialAll calls a person's devices at once, each woken by wake(ctx, i,
+// rang) meanwhile (rang closed once its own dial rings there: it is awake,
+// no push wanted; ctx ended once it is called no more; wake nil: none is
+// woken here): each dialled as Dial dials one, the first to answer is the
 // call and the others' dials are given up (their lines closed: it stops
-// ringing there). The screen hears one call: calling, ringing there (the
-// first to ring), answered. None answering: why, by what matters most
-// (declined, busy, unanswered, the versions, the last reason).
-func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool, wake func(i int, rang <-chan struct{}), ev func(DialEvent)) error {
+// ringing there). One there that did not take it (declined, busy, rung in
+// vain) ends the call for those not reached yet; the ones ringing ring on.
+// The screen hears one call: calling, ringing there (the first to ring),
+// answered. None answering: why, by what matters most (declined, busy,
+// unanswered, the versions, not reached).
+func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, wake func(ctx context.Context, i int, rang <-chan struct{}), ev func(DialEvent)) error {
 	if len(ds) == 0 {
 		return errors.New("no device to call")
 	}
+	rang := make([]chan struct{}, len(ds))
 	rings := make([]func(DialEvent) DialEvent, len(ds)) // each device's events: its own ringing noted
+	ctxs, cancels := make([]context.Context, len(ds)), make([]context.CancelFunc, len(ds))
 	for i := range ds {
-		rang, once := make(chan struct{}), sync.Once{}
+		var once sync.Once
+		rang[i] = make(chan struct{})
 		rings[i] = func(e DialEvent) DialEvent {
 			if e.Step == DialRingingThere {
-				once.Do(func() { close(rang) })
+				once.Do(func() { close(rang[i]) })
 			}
 			return e
 		}
-		if woken[i] && wake != nil {
-			go wake(i, rang)
+		ctxs[i], cancels[i] = context.WithCancel(ctx)
+		if wake != nil {
+			go wake(ctxs[i], i, rang[i])
 		}
 	}
+	defer func() {
+		for _, cancel := range cancels {
+			cancel()
+		}
+	}()
 	if len(ds) == 1 {
-		return c.Dial(ctx, ds[0], woken[0], func(e DialEvent) { ev(rings[0](e)) })
+		return c.Dial(ctx, ds[0], func(e DialEvent) { ev(rings[0](e)) })
 	}
 	first := PeerAddr(ds[0].Host, ds[0].Port)
 	var calling, ringing sync.Once
@@ -288,25 +305,26 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, woken []bool,
 		}
 	}
 	results := make(chan dialOutcome, len(ds))
-	cancels := make([]context.CancelFunc, len(ds))
 	for i, d := range ds {
-		dctx, cancel := context.WithCancel(ctx)
-		cancels[i] = cancel
 		go func() {
-			res, err := c.connect(dctx, d, woken[i], func(e DialEvent) { one(rings[i](e)) })
+			res, err := c.connect(ctxs[i], d, func(e DialEvent) { one(rings[i](e)) })
 			results <- dialOutcome{i, res, err}
 		}()
 	}
-	defer func() {
-		for _, cancel := range cancels {
-			cancel()
-		}
-	}()
 	var errs []error
 	for n := 0; n < len(ds); n++ {
 		r := <-results
 		if r.err != nil {
 			errs = append(errs, r.err)
+			if saidNo(r.err) { // the call reached them: those not reached are called no more
+				for j, cancel := range cancels {
+					select {
+					case <-rang[j]:
+					default:
+						cancel()
+					}
+				}
+			}
 			continue
 		}
 		for j, cancel := range cancels { // answered here: the others stop ringing
@@ -345,14 +363,15 @@ func hangUpLate(results <-chan dialOutcome, left int) {
 }
 
 // worst is why no device took the call: declined, busy, unanswered, the
-// versions, else the last reason.
+// versions, not reached, else the last reason.
 func worst(errs []error) error {
 	var incompatible *tcp.IncompatibleError
 	for _, want := range []func(error) bool{
 		func(e error) bool { return errors.Is(e, tcp.ErrDeclined) },
 		func(e error) bool { return errors.Is(e, tcp.ErrPeerBusy) },
-		func(e error) bool { return errors.Is(e, tcp.ErrNoAnswer) },
+		func(e error) bool { return saidNo(e) }, // unanswered
 		func(e error) bool { return errors.As(e, &incompatible) },
+		func(e error) bool { return errors.Is(e, errNotThere) },
 	} {
 		for _, e := range errs {
 			if want(e) {
@@ -363,14 +382,10 @@ func worst(errs []error) error {
 	return errs[len(errs)-1]
 }
 
-// connect dials d until it answers: a few tries while the line cannot be
-// reached (woken: a phone waking up, tried until wakeFor has passed); not
-// taken there (busy, declined, unanswered) or other versions: at once.
-func (c *Calls) connect(ctx context.Context, d contacts.Device, woken bool, ev func(DialEvent)) (dialResult, error) {
-	tries := 3
-	if woken {
-		tries = 1 << 30
-	}
+// connect dials d until it answers, or wakeFor has passed with it not
+// reached (errNotThere); not taken there (busy, declined, unanswered) or
+// other versions: at once.
+func (c *Calls) connect(ctx context.Context, d contacts.Device, ev func(DialEvent)) (dialResult, error) {
 	began := time.Now()
 	target := PeerAddr(d.Host, d.Port)
 	for attempt := 1; ; attempt++ {
@@ -385,14 +400,14 @@ func (c *Calls) connect(ctx context.Context, d contacts.Device, woken bool, ev f
 			return res, nil
 		}
 		var incompatible *tcp.IncompatibleError
-		if errors.As(res.err, &incompatible) || NotTaken(res.err) || attempt >= tries || woken && time.Since(began) >= wakeFor {
+		if errors.As(res.err, &incompatible) || NotTaken(res.err) {
 			return dialResult{}, res.err
 		}
 		log.Printf("[p2p] dial %s failed: %v", target, res.err)
-		wait := time.Duration(attempt) * retryStep
-		if woken && wait > wakeGap {
-			wait = wakeGap
+		if time.Since(began) >= wakeFor {
+			return dialResult{}, errNotThere
 		}
+		wait := min(time.Duration(attempt)*retryStep, wakeGap)
 		select {
 		case <-ctx.Done():
 			return dialResult{}, ctx.Err()

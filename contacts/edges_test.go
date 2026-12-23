@@ -267,12 +267,6 @@ func TestStoreFolder(t *testing.T) {
 		t.Fatal("a voice call not kept")
 	}
 	s.SetVoiceCall("201::1", false)
-	s.SetPhones(map[string]bool{"201::1": true, "201::2": false})
-	s.SetPhones(map[string]bool{"201::1": true}) // nothing new
-	s.SetPhones(map[string]bool{"201::1": false})
-	if len(s.Phones()) != 0 {
-		t.Fatal("phones")
-	}
 
 	// our card made at the start; its label; made anew by CreateMe
 	if err := s.SetHereLabel("desk"); err != nil {
@@ -437,7 +431,6 @@ func TestStoreFailures(t *testing.T) {
 	s.SetDisplay(ShowNick)
 	s.Noted("201::1")
 	s.SetVoiceCall("201::1", true)
-	s.SetPhones(map[string]bool{"201::1": true})
 	if err := s.UseFolder(s.Snapshot().Dir); err == nil {
 		t.Fatal("the folder chosen, the settings not kept")
 	}
