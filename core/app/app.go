@@ -40,6 +40,9 @@ type App struct {
 	relayAt    time.Time
 	relayCheck int
 	push       int
+
+	ghosts     sync.Mutex      // the ghost modes being moved on to the cards
+	ghostMoved map[string]bool // those tried this run (once each)
 }
 
 // New opens the address book the settings at configPath name (contactsDir,
@@ -55,7 +58,13 @@ func New(configPath, contactsDir, self, kind string, port int, changed func()) *
 	if err := ghost.Load(strings.TrimSuffix(configPath, filepath.Ext(configPath)) + "-ghost.json"); err != nil {
 		log.Printf("[ghost] the voices: %v", err)
 	}
-	a.store = contacts.NewStore(contacts.SettingsPath(configPath), ExpandHome(contactsDir), kind, port, func() { a.changed() })
+	made := make(chan struct{}) // a.store is there
+	a.store = contacts.NewStore(contacts.SettingsPath(configPath), ExpandHome(contactsDir), kind, port, func() {
+		<-made
+		a.ghostsToCards()
+		a.changed()
+	})
+	close(made)
 	if self != "" {
 		a.store.SetSelf(self)
 	}

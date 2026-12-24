@@ -17,6 +17,7 @@ type fakeLine struct {
 	after  time.Duration
 	err    error // nil: answers
 	away   bool  // not there: not reached at once
+	mute   bool  // on its way: no word until given up
 	mu     sync.Mutex
 	given  bool // its dial was given up while it rang
 	hungUp bool // answered, then hung up by us
@@ -29,6 +30,10 @@ func fakeLines(t *testing.T, lines map[string]*fakeLine) {
 		l := lines[host]
 		if l.away {
 			return nil, nil, nil, errors.New("no route")
+		}
+		if l.mute {
+			<-ctx.Done()
+			return nil, nil, nil, ctx.Err()
 		}
 		ringing()
 		select {
@@ -136,13 +141,14 @@ func TestDialAllRangToWake(t *testing.T) {
 	})
 	var c Calls
 	rung, over := make(chan int, 2), make(chan int, 2)
-	wake := func(ctx context.Context, i int, rang <-chan struct{}) {
+	wake := func(ctx context.Context, i int, rang <-chan struct{}) bool {
 		select {
 		case <-rang:
 			rung <- i
 		case <-ctx.Done():
 			over <- i
 		}
+		return false
 	}
 	// Declined on the one: the other, not reached, is called no more.
 	start := time.Now()
@@ -166,5 +172,99 @@ func TestDialAllRingsOn(t *testing.T) {
 	defer cancel()
 	if err := c.DialAll(ctx, []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}, nil, func(DialEvent) {}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// overLog makes callOver a list of those told, the first tries of each not
+// reaching it.
+func overLog(t *testing.T, misses int) (told func() []string) {
+	old := callOver
+	t.Cleanup(func() { callOver = old })
+	var mu sync.Mutex
+	var hosts []string
+	tries := map[string]int{}
+	callOver = func(_ *Calls, _ context.Context, _, host string, _ int) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if tries[host]++; tries[host] <= misses {
+			return errors.New("no route")
+		}
+		hosts = append(hosts, host)
+		return nil
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), hosts...)
+	}
+}
+
+// woken: every device was woken, unless it rang first.
+func woken(_ context.Context, _ int, rang <-chan struct{}) bool {
+	select {
+	case <-rang:
+		return false
+	case <-time.After(5 * time.Millisecond):
+		return true
+	}
+}
+
+// A device woken that the call did not reach is told that it is over, once
+// it is there: answered on another, declined there, given up by us. Those it
+// reached, and the ones not woken, are not.
+func TestDialAllTellsOver(t *testing.T) {
+	two := []contacts.Device{{Host: "201::1", Port: 7777}, {Host: "201::2", Port: 7777}}
+	for _, tc := range []struct {
+		name  string
+		first *fakeLine
+		ds    []contacts.Device
+		wake  func(context.Context, int, <-chan struct{}) bool
+		told  int
+	}{
+		{"answered", &fakeLine{after: 30 * time.Millisecond}, two, woken, 1},
+		{"declined", &fakeLine{after: 30 * time.Millisecond, err: tcp.ErrDeclined}, two, woken, 1},
+		{"given up", &fakeLine{after: time.Minute}, two, woken, 1},
+		{"one, given up", nil, two[1:], woken, 1},
+		{"not woken", &fakeLine{after: 30 * time.Millisecond}, two, func(context.Context, int, <-chan struct{}) bool { return false }, 0},
+		{"one, answered", &fakeLine{after: 30 * time.Millisecond}, two[:1], func(context.Context, int, <-chan struct{}) bool { return true }, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			quick(t)
+			wakeFor = 10 * time.Second
+			told := overLog(t, 2)
+			fakeLines(t, map[string]*fakeLine{"201::1": tc.first, "201::2": {mute: true}})
+			var c Calls
+			ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+			defer cancel()
+			c.DialAll(ctx, tc.ds, tc.wake, func(DialEvent) {})
+			time.Sleep(100 * time.Millisecond)
+			if got := told(); len(got) != tc.told || tc.told == 1 && got[0] != "201::2" {
+				t.Fatalf("told %v", got)
+			}
+		})
+	}
+}
+
+// Called again, a device is no longer told that the call before is over;
+// nor once no calls are taken.
+func TestCallOverEnds(t *testing.T) {
+	quick(t)
+	wakeFor = time.Minute
+	overLog(t, 1<<30) // never there
+	c, err := NewCalls(&lo{}, 0, nil, MediaHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := contacts.Device{Host: "201::2", Port: 7777}
+	for _, end := range []func(){func() { c.again(d) }, c.Close} {
+		ended := make(chan struct{})
+		go func() { c.over("me", d); close(ended) }()
+		time.Sleep(20 * time.Millisecond)
+		end()
+		select {
+		case <-ended:
+		case <-time.After(3 * time.Second):
+			t.Fatal("still told")
+		}
 	}
 }

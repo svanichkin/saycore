@@ -466,28 +466,36 @@ func (s *Store) SetVoiceCall(host string, on bool) {
 	}
 }
 
-// SetGhost keeps on the card with a device at host that calls with it are
-// in ghost mode (its file's mark "ghost"); false: not kept (no such card,
-// the system's book, a file that takes no mark).
+// SetGhost keeps on the cards with a device at host that calls with it are
+// in ghost mode, or not; false: no such card, or not written.
 func (s *Store) SetGhost(host string, on bool) (kept bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if on && s.book.ghost[host] {
-		return true
+	written := false
+	for _, p := range s.book.All {
+		if !p.Has(host) || p.UID == "" {
+			continue
+		}
+		if p.Ghost(host) != on {
+			if _, err := s.updateLocked(p.UID, func(q *Person) { q.SetGhost(host, on) }); err != nil {
+				return false
+			}
+			written = true
+		}
+		kept = true
 	}
-	err := s.book.SetGhost(host, on)
-	if err != nil && err != errNoAttr {
-		log.Printf("[contacts] ghost mode's mark: %v", err)
+	if written {
+		s.readLocked()
 	}
-	return err == nil
+	return kept
 }
 
-// Ghost reports whether the card with a device at host has calls with it in
+// Ghost reports whether a card with a device at host has calls with it in
 // ghost mode.
 func (s *Store) Ghost(host string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.book.ghost[host]
+	return slices.ContainsFunc(s.book.All, func(p *Person) bool { return p.Ghost(host) && p.Has(host) })
 }
 
 // VoiceCall reports whether calls with host were last voice calls.
@@ -665,7 +673,7 @@ func (s *Store) Remove(uid string) error {
 		if err := s.book.Remove(p); err != nil {
 			return err
 		}
-	} else if _, err := s.updateLocked(uid, func(q *Person) { q.Devices = nil }); err != nil {
+	} else if _, err := s.updateLocked(uid, func(q *Person) { q.Devices, q.face = nil, nil }); err != nil {
 		return err
 	}
 	s.readLocked()
@@ -714,7 +722,7 @@ func (s *Store) putHere(p *Person) {
 	}
 }
 
-// takeHereOff takes this Say's address off a card.
+// takeHereOff takes this Say's address off a card not ours (any more).
 func (s *Store) takeHereOff(p *Person) {
 	kept := p.Devices[:0]
 	for _, d := range p.Devices {
@@ -722,5 +730,5 @@ func (s *Store) takeHereOff(p *Person) {
 			kept = append(kept, d)
 		}
 	}
-	p.Devices = kept
+	p.Devices, p.face = kept, nil // our face is on our card
 }

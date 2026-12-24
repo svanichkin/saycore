@@ -121,3 +121,32 @@ func TestClientRinging(t *testing.T) {
 		cancel()
 	}
 }
+
+// A call over before it reached the one called: it rings there and is hung
+// up at once, the line free again; ended, or not there: an error, not a word.
+func TestCallOver(t *testing.T) {
+	addr := ringServer(t)
+	dial := func(string, int) (net.Conn, error) { return net.Dial("tcp", addr) }
+	if err := CallOver(context.Background(), "me", "peer", 0, dial); err != nil {
+		t.Fatal(err)
+	}
+	waitFree(t)
+	answerRing(true) // nothing rings any more
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := CallOver(ctx, "me", "peer", 0, dial); !errors.Is(err, context.Canceled) {
+		t.Fatalf("ended: %v", err)
+	}
+	none := func(string, int) (net.Conn, error) { return nil, errors.New("no route") }
+	if err := CallOver(context.Background(), "me", "peer", 0, none); err == nil {
+		t.Fatal("not there, and told")
+	}
+	mute := func(string, int) (net.Conn, error) { // the line closed before a word
+		local, remote := net.Pipe()
+		go func() { bufio.NewReader(remote).ReadString('\n'); remote.Close() }()
+		return local, nil
+	}
+	if err := CallOver(context.Background(), "me", "peer", 0, mute); err == nil {
+		t.Fatal("no answer, and told")
+	}
+}

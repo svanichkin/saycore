@@ -70,10 +70,11 @@ func (c *card) photoData() []byte {
 }
 
 // SetPhoto puts a picture (JPEG, SquarePhoto's; nil: none) on the card,
-// written as it is saved (the card's PHOTO; the system book's picture).
+// written as it is saved (the card's PHOTO; the system book's picture). The
+// face of the one before is gone with it (SetFace).
 func (p *Person) SetPhoto(jpeg []byte) {
 	b := append([]byte{}, jpeg...)
-	p.newPhoto = &b
+	p.newPhoto, p.face = &b, nil
 }
 
 // writePhoto replaces the card's pictures with data (none: empty).

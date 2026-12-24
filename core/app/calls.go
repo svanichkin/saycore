@@ -84,14 +84,49 @@ func (a *App) LastWay(host string) Way {
 }
 
 // Ghost reports whether calls with host are in ghost mode: kept on its card,
-// or, where a card cannot keep it (an address of no card, the system's
-// book, a file that takes no mark), beside the settings.
+// or, for an address of no card (or one not written), beside the settings.
 func (a *App) Ghost(host string) bool { return a.store.Ghost(host) || ghost.For(host) }
 
 // SetGhost keeps whether calls with host are in ghost mode.
 func (a *App) SetGhost(host string, on bool) {
 	kept := a.store.SetGhost(host, on)
 	ghost.SetFor(host, on && !kept)
+}
+
+// SetPersonGhost keeps whether calls with the person are in ghost mode, for
+// all their devices: their card written once.
+func (a *App) SetPersonGhost(uid string, on bool) {
+	p := a.store.Snapshot().ByUID(uid)
+	if p == nil {
+		return
+	}
+	_, err := a.store.Update(uid, func(q *contacts.Person) {
+		for _, d := range q.Devices {
+			q.SetGhost(d.Host, on)
+		}
+	})
+	for _, d := range p.Devices {
+		ghost.SetFor(d.Host, on && err != nil)
+	}
+}
+
+// ghostsToCards moves the ghost modes kept beside the settings on to the
+// cards their addresses are on (one added to the book since; the system's
+// book before kept none).
+func (a *App) ghostsToCards() {
+	a.ghosts.Lock()
+	defer a.ghosts.Unlock()
+	for _, host := range ghost.Hosts() {
+		_, p, _ := a.store.PersonOf(host)
+		if p == nil || !p.Has(host) || a.ghostMoved[host] {
+			continue
+		}
+		if a.ghostMoved == nil {
+			a.ghostMoved = map[string]bool{}
+		}
+		a.ghostMoved[host] = true
+		a.SetGhost(host, true)
+	}
 }
 
 // PersonGhost reports whether ghost mode is on for the person (their card's

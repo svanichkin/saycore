@@ -192,13 +192,14 @@ func useDial(a *coreapp.App) {
 		self := a.Store().Snapshot().Self
 		// Either the call itself or the wake: a device awake rings by its own
 		// call, one whose call does not ring by directFirst is woken.
-		wake := func(ctx context.Context, i int, rang <-chan struct{}) {
+		wake := func(ctx context.Context, i int, rang <-chan struct{}) bool {
 			select {
 			case <-rang:
 			case <-ctx.Done():
 			case <-time.After(directFirst):
-				c.Wake(ctx, self, ds[i].Host)
+				return c.Wake(ctx, self, ds[i].Host)
 			}
+			return false
 		}
 		return c.DialAll(ctx, ds, wake, func(e core.DialEvent) { dialStatus(a, e) })
 	})

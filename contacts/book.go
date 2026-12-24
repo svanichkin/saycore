@@ -61,6 +61,9 @@ type Person struct {
 	file string // the file the card is in
 	c    *card
 
+	ghost []string // the addresses called in ghost mode (Ghost)
+	face  []byte   // the picture's face (Face)
+
 	photoTag string  // the card's picture as it is ("": none): PhotoTag
 	osPhoto  bool    // the picture is the system book's (readOSPhoto)
 	newPhoto *[]byte // a picture to write (SetPhoto; empty: none), nil: as it is
@@ -137,8 +140,6 @@ type Book struct {
 	Me     string    // our card's UID: its file marked "me" (a folder)
 	Timing string    // how long the system's book took to read, by stage (the log)
 
-	ghost map[string]bool // the addresses called in ghost mode: their files' mark "ghost" (a folder)
-
 	os  bool   // the system's address book
 	sys osBook // how it is reached (os)
 }
@@ -168,9 +169,9 @@ func Load(dir string) (*Book, error) {
 		for _, c := range cards {
 			p := personOf(c, path)
 			b.add(p)
-			for _, host := range strings.Fields(marked) {
-				if p.Has(host) { // not one gone from the file
-					b.noteGhost(host, true)
+			for _, host := range strings.Fields(marked) { // kept there before
+				if p.Has(host) && !p.Ghost(host) {
+					p.ghost = append(p.ghost, host)
 				}
 			}
 		}
@@ -187,50 +188,6 @@ func Load(dir string) (*Book, error) {
 	}
 	b.sort()
 	return b, nil
-}
-
-func (b *Book) noteGhost(host string, on bool) {
-	if !on {
-		delete(b.ghost, host)
-		return
-	}
-	if b.ghost == nil {
-		b.ghost = map[string]bool{}
-	}
-	b.ghost[host] = true
-}
-
-// SetGhost marks the file of every card with a device at host: calls with
-// it in ghost mode (on) or not. An error: no such card in a file, or the
-// file takes no mark.
-func (b *Book) SetGhost(host string, on bool) error {
-	files := map[string]bool{}
-	for _, p := range b.All {
-		if !b.os && p.file != "" && p.Has(host) {
-			files[p.file] = true
-		}
-	}
-	if len(files) == 0 {
-		return errNoAttr
-	}
-	for path := range files {
-		was, _ := getAttr(path, ghostAttr)
-		hosts := slices.DeleteFunc(strings.Fields(was), func(h string) bool { return h == host })
-		if on {
-			hosts = append(hosts, host)
-		}
-		var err error
-		if len(hosts) > 0 {
-			err = setAttr(path, ghostAttr, strings.Join(hosts, "\n"))
-		} else {
-			err = clearAttr(path, ghostAttr)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	b.noteGhost(host, on)
-	return nil
 }
 
 // SetMe marks p's file "me" (p's UID), and no other file in the folder.
@@ -361,6 +318,9 @@ func personOf(c *card, file string) *Person {
 		}
 	}
 	for _, pr := range c.props {
+		if pr.name == "URL" && p.takeOwnLink(unescape(pr.value)) {
+			continue
+		}
 		d, ok := deviceOf(pr)
 		if !ok {
 			continue
@@ -538,7 +498,26 @@ func (b *Book) Save(p *Person) error {
 		}
 		p.file = freeName(b.Dir, p.Display(ShowGivenFamily))
 	}
-	return writeFile(p.file, wasUID, wasFN, c)
+	if err := writeFile(p.file, wasUID, wasFN, c); err != nil {
+		return err
+	}
+	unmarkGhost(p)
+	return nil
+}
+
+// unmarkGhost takes the card's addresses out of its file's mark "ghost": they
+// are on the card itself now.
+func unmarkGhost(p *Person) {
+	marked, ok := getAttr(p.file, ghostAttr)
+	if !ok {
+		return
+	}
+	hosts := slices.DeleteFunc(strings.Fields(marked), p.Has)
+	if len(hosts) > 0 { // another card's in the same file
+		_ = setAttr(p.file, ghostAttr, strings.Join(hosts, "\n"))
+	} else {
+		_ = clearAttr(p.file, ghostAttr)
+	}
 }
 
 // rename gives the file of the person's card, just written, its next name
@@ -687,35 +666,38 @@ func writeAbout(c *card, p *Person) {
 	writeBirthday(c, p.Birthday)
 }
 
-// writeDevices writes the person's Say addresses on the card again, each a
-// link in a group of its own with its label (Contacts shows a link under
+// writeDevices writes the person's Say links on the card again (links), each
+// in a group of its own with its label (Contacts shows a link under
 // its label; an instant messaging address it shows under the service's
 // name, the label not shown).
 func writeDevices(c *card, p *Person) {
+	ours := func(pr prop) bool {
+		_, ok := deviceOf(pr)
+		return ok || pr.name == "URL" && new(Person).takeOwnLink(unescape(pr.value))
+	}
 	sayGroups := map[string]bool{}
 	for _, pr := range c.props {
-		if _, ok := deviceOf(pr); ok && pr.group != "" {
+		if ours(pr) && pr.group != "" {
 			sayGroups[strings.ToLower(pr.group)] = true
 		}
 	}
 	c.drop(func(pr prop) bool {
-		_, say := deviceOf(pr)
-		return say || (pr.name == "X-ABLABEL" && sayGroups[strings.ToLower(pr.group)])
+		return ours(pr) || (pr.name == "X-ABLABEL" && sayGroups[strings.ToLower(pr.group)])
 	})
 	used := map[string]bool{}
 	for _, pr := range c.props {
 		used[strings.ToLower(pr.group)] = true
 	}
 	n := 1
-	for _, d := range p.Devices {
+	for _, l := range p.links() {
 		for used["item"+strconv.Itoa(n)] {
 			n++
 		}
 		g := "item" + strconv.Itoa(n)
 		used[g] = true
-		c.props = append(c.props, prop{group: g, name: "URL", value: d.Link()})
-		if d.Label != "" {
-			c.props = append(c.props, prop{group: g, name: "X-ABLABEL", spelt: "X-ABLabel", value: escape(d.Label)})
+		c.props = append(c.props, prop{group: g, name: "URL", value: l.URL})
+		if l.Label != "" {
+			c.props = append(c.props, prop{group: g, name: "X-ABLABEL", spelt: "X-ABLabel", value: escape(l.Label)})
 		}
 	}
 }

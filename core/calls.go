@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/svanichkin/saycore/conf"
@@ -30,8 +31,9 @@ type Calls struct {
 	pc    net.PacketConn
 	media tcp.MediaSessionFactory
 
-	mu   sync.Mutex
-	stop func() error
+	mu    sync.Mutex
+	stop  func() error
+	overs map[string]context.CancelFunc // the devices being told that a call is over (callOver), by host
 }
 
 // MediaHooks tell a screen of a call's media: Before, as it is about to
@@ -112,7 +114,12 @@ func (c *Calls) Close() {
 	c.mu.Lock()
 	stop := c.stop
 	c.stop = nil
+	overs := c.overs
+	c.overs = nil
 	c.mu.Unlock()
+	for _, cancel := range overs {
+		cancel()
+	}
 	if stop != nil {
 		_ = stop()
 	}
@@ -162,13 +169,12 @@ const wakeTimeout = 25 * time.Second // the relay's answer, a token signed with 
 // Wake asks the relay to wake host for our call (self: our address): the
 // relay not reached, again wakeRetry later, until wakeTimeout has passed or
 // ctx ends. Reached, it is asked once: the push may have gone, its answer
-// lost on the way.
-func (c *Calls) Wake(ctx context.Context, self, host string) {
+// lost on the way. It reports whether the relay was reached.
+func (c *Calls) Wake(ctx context.Context, self, host string) (reached bool) {
 	ctx, cancel := context.WithTimeout(ctx, wakeTimeout)
 	defer cancel()
 	start := time.Now()
 	for {
-		reached := false
 		err := relay.Wake(ctx, func(host string, port int) (net.Conn, error) {
 			conn, err := c.t.DialTCP(host, port)
 			reached = err == nil
@@ -255,19 +261,71 @@ func (c *Calls) Dial(ctx context.Context, d contacts.Device, ev func(DialEvent))
 	return talk(ctx, res, target, ev)
 }
 
+// callOver is tcp.CallOver over c's network (a test's own).
+var callOver = func(c *Calls, ctx context.Context, name, host string, port int) error {
+	return tcp.CallOver(ctx, name, host, port, c.t.DialTCP)
+}
+
+// over tells d, woken for a call that did not reach it, that the call is
+// over (taken or declined on another device, given up by us): its phone
+// shows the call from the push on, and would ring until it gives up by
+// itself. Tried until it is there, for wakeFor at most; a new call to d ends
+// it (again).
+func (c *Calls) over(name string, d contacts.Device) {
+	ctx, cancel := context.WithTimeout(context.Background(), wakeFor)
+	defer cancel()
+	c.mu.Lock()
+	if c.overs == nil {
+		c.overs = map[string]context.CancelFunc{}
+	}
+	c.overs[d.Host] = cancel
+	c.mu.Unlock()
+	for {
+		if callOver(c, ctx, name, d.Host, d.Port) == nil {
+			log.Printf("[p2p] %s told that the call is over", PeerAddr(d.Host, d.Port))
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retryStep):
+		}
+	}
+}
+
+// again: d is called anew, no longer told that the call before is over.
+func (c *Calls) again(d contacts.Device) {
+	c.mu.Lock()
+	cancel := c.overs[d.Host]
+	delete(c.overs, d.Host)
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 // DialAll calls a person's devices at once, each woken by wake(ctx, i,
 // rang) meanwhile (rang closed once its own dial rings there: it is awake,
-// no push wanted; ctx ended once it is called no more; wake nil: none is
-// woken here): each dialled as Dial dials one, the first to answer is the
+// no push wanted; ctx ended once it is called no more; it reports whether
+// the device was woken: one the call then does not reach is told that it is
+// over; wake nil: none is woken here): each dialled as Dial dials one, the first to answer is the
 // call and the others' dials are given up (their lines closed: it stops
 // ringing there). One there that did not take it (declined, busy, rung in
 // vain) ends the call for those not reached yet; the ones ringing ring on.
 // The screen hears one call: calling, ringing there (the first to ring),
 // answered. None answering: why, by what matters most (declined, busy,
 // unanswered, the versions, not reached).
-func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, wake func(ctx context.Context, i int, rang <-chan struct{}), ev func(DialEvent)) error {
+func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, wake func(ctx context.Context, i int, rang <-chan struct{}) (woken bool), ev func(DialEvent)) error {
 	if len(ds) == 0 {
 		return errors.New("no device to call")
+	}
+	name := tcp.CallName(conf.HostnameOr("me")) // as now: the call's ghost mode ends with it
+	knows := make([]atomic.Bool, len(ds))       // the call reached it, or was tried for all its time
+	ended := func(i int, err error) error {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			knows[i].Store(true)
+		}
+		return err
 	}
 	rang := make([]chan struct{}, len(ds))
 	rings := make([]func(DialEvent) DialEvent, len(ds)) // each device's events: its own ringing noted
@@ -276,14 +334,27 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, wake func(ctx
 		var once sync.Once
 		rang[i] = make(chan struct{})
 		rings[i] = func(e DialEvent) DialEvent {
-			if e.Step == DialRingingThere {
+			switch e.Step {
+			case DialRingingThere:
+				knows[i].Store(true)
 				once.Do(func() { close(rang[i]) })
+			case DialConnected:
+				knows[i].Store(true)
 			}
 			return e
 		}
 		ctxs[i], cancels[i] = context.WithCancel(ctx)
+		c.again(ds[i])
 		if wake != nil {
-			go wake(ctxs[i], i, rang[i])
+			go func() {
+				if !wake(ctxs[i], i, rang[i]) {
+					return
+				}
+				<-ctxs[i].Done() // called no more
+				if !knows[i].Load() {
+					c.over(name, ds[i])
+				}
+			}()
 		}
 	}
 	defer func() {
@@ -292,7 +363,7 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, wake func(ctx
 		}
 	}()
 	if len(ds) == 1 {
-		return c.Dial(ctx, ds[0], func(e DialEvent) { ev(rings[0](e)) })
+		return ended(0, c.Dial(ctx, ds[0], func(e DialEvent) { ev(rings[0](e)) }))
 	}
 	first := PeerAddr(ds[0].Host, ds[0].Port)
 	var calling, ringing sync.Once
@@ -308,7 +379,7 @@ func (c *Calls) DialAll(ctx context.Context, ds []contacts.Device, wake func(ctx
 	for i, d := range ds {
 		go func() {
 			res, err := c.connect(ctxs[i], d, func(e DialEvent) { one(rings[i](e)) })
-			results <- dialOutcome{i, res, err}
+			results <- dialOutcome{i, res, ended(i, err)}
 		}()
 	}
 	var errs []error

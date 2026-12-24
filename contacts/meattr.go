@@ -11,9 +11,9 @@ import "errors"
 // mark: there a folder has no card of ours.
 const meAttr = "me"
 
-// The addresses calls with which are in ghost mode are kept on their card's
-// file too, as the attribute "ghost": one a line (a file may hold several
-// cards). Where a file takes no attributes, the app keeps them itself.
+// The addresses calls with which are in ghost mode were kept on their card's
+// file before, as the attribute "ghost", one a line: still read, moved on to
+// the card (ownlink.go) as it is written.
 const ghostAttr = "ghost"
 
 // attrPrefix starts our attributes' names on every system.

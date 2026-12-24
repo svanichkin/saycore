@@ -158,7 +158,7 @@ func parseShared(data []byte) (*Person, error) {
 			p.newPhoto = &jpeg
 		}
 	}
-	p.c, p.UID = nil, ""
+	p.c, p.UID, p.ghost, p.face = nil, "", nil, nil // Say's own links are for one's own cards
 	p.Given, p.Family, p.Middle, p.Nick, p.fn = plain(p.Given), plain(p.Family), plain(p.Middle), plain(p.Nick), plain(p.fn)
 	p.About = plainText(p.About)
 	for i := range p.Devices {

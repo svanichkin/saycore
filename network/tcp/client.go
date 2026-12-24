@@ -133,6 +133,34 @@ func StartSignalClientTCP(ctx context.Context, localName string, peerAddr string
 	return stop, ended, bye.Load, nil
 }
 
+// CallName is the name our calls are made under now (ourName: none of ours in
+// ghost mode), for CallOver after it.
+func CallName(localName string) string { return ourName(localName) }
+
+// CallOver tells the one at peerAddr that a call made to it is over, which it
+// knows of only from its wake (a phone shows the call from the push on): a
+// call of name that rings there and is hung up at once. No media, no line of
+// ours taken. An error: it was not reached.
+func CallOver(ctx context.Context, name, peerAddr string, port int, dial TCPDialFunc) error {
+	conn, err := dial(peerAddr, port)
+	if err != nil {
+		return err
+	}
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	if ctx.Err() != nil { // no more to be told: not a word
+		conn.Close()
+		return ctx.Err()
+	}
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	fmt.Fprint(conn, helloLine("HELLO", name))
+	if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
+		conn.Close()
+		return fmt.Errorf("handshake: %w", err)
+	}
+	_ = hangup(conn) // whatever it said: it knows of the call, and that it is over
+	return nil
+}
+
 func prettyAddr(host string, port int) string {
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		return fmt.Sprintf("[%s]:%d", host, port)

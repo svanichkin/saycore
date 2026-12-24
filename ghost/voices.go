@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"math/rand"
 	"os"
 	"slices"
@@ -395,6 +396,13 @@ func For(host string) bool {
 	store.Lock()
 	defer store.Unlock()
 	return store.s.For[host]
+}
+
+// Hosts are the addresses calls with which are in ghost mode as kept here.
+func Hosts() []string {
+	store.Lock()
+	defer store.Unlock()
+	return slices.Collect(maps.Keys(store.s.For))
 }
 
 // SetFor keeps whether the call with host is in ghost mode.

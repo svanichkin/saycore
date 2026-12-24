@@ -134,6 +134,9 @@ func (o osBook) load() (*Book, error) {
 			p.fn = joinName(op.Family, op.Given, op.Middle)
 		}
 		for _, u := range op.URL {
+			if p.takeOwnLink(u.URL) {
+				continue
+			}
 			if d, ok := deviceOf(prop{name: "URL", value: u.URL}); ok {
 				d.Label = abLabel(u.Label)
 				p.Devices = addDevice(p.Devices, d)
@@ -169,17 +172,13 @@ func sayIM(im osIM) (Device, bool) {
 	return Device{Label: abLabel(im.Label), Host: host, Port: port}, true
 }
 
-// saveOS writes a person's names and Say addresses (links, under their
-// labels; Say's instant messaging addresses of before removed) to the
+// save writes a person's names and Say links (Person.links; Say's instant messaging addresses of before removed) to the
 // system's book (a new card when it has no id yet).
 func (o osBook) save(p *Person) error {
 	was := p.UID // the card as the book lists it (a unified card's id)
-	op := osPerson{ID: p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Image: p.newPhoto, Birthday: p.Birthday}
+	op := osPerson{ID: p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Image: p.newPhoto, Birthday: p.Birthday, URL: p.links()}
 	if o.notes {
 		op.Note = p.About
-	}
-	for _, d := range p.Devices {
-		op.URL = append(op.URL, osURL{Label: d.Label, URL: d.Link()})
 	}
 	in, _ := json.Marshal(op) // strings and bytes: no error
 	out, err := o.write(in)

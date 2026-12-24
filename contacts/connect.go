@@ -130,11 +130,13 @@ func (s *Store) takeLocked(p *Person, photo []byte) (string, error) {
 				if other, _ := s.book.ByHost(d.Host); other == nil {
 					d.Label = freeLabel(q.Devices, d.Label)
 					q.Devices = append(q.Devices, d)
+					q.SetGhost(d.Host, p.Ghost(d.Host))
 				}
 			}
 		}
 		if len(photo) > 0 && q.photoTag == "" {
 			q.SetPhoto(photo)
+			q.SetFace(p.face)
 		}
 	})
 }

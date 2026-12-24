@@ -306,10 +306,7 @@ func (e *eds) read() ([]byte, error) {
 func edsPerson(book string, c *card) osPerson {
 	p := personOf(c, "")
 	op := osPerson{ID: book + "/" + p.UID, Given: p.Given, Family: p.Family, Middle: p.Middle, Nick: p.Nick, Name: p.fn,
-		Note: p.About, Birthday: p.Birthday, Photo: p.photoTag != "" || photoFile(c) != ""}
-	for _, dev := range p.Devices {
-		op.URL = append(op.URL, osURL{Label: dev.Label, URL: dev.Link()})
-	}
+		Note: p.About, Birthday: p.Birthday, Photo: p.photoTag != "" || photoFile(c) != "", URL: p.links()}
 	return op
 }
 
@@ -379,8 +376,12 @@ func (e *eds) write(in []byte) ([]byte, error) {
 		}
 	}
 	p := personOf(c, "")
-	p.Given, p.Family, p.Middle, p.Nick, p.About, p.Birthday, p.Devices = op.Given, op.Family, op.Middle, op.Nick, op.Note, op.Birthday, nil
+	p.Given, p.Family, p.Middle, p.Nick, p.About, p.Birthday = op.Given, op.Family, op.Middle, op.Nick, op.Note, op.Birthday
+	p.Devices, p.ghost, p.face = nil, nil, nil
 	for _, u := range op.URL {
+		if p.takeOwnLink(u.URL) {
+			continue
+		}
 		if d, ok := deviceOf(prop{name: "URL", value: u.URL}); ok {
 			d.Label = u.Label
 			p.Devices = addDevice(p.Devices, d)
