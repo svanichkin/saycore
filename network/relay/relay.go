@@ -25,7 +25,10 @@ import (
 // into it beside Say's part of the push keys and given here (SetAddress,
 // through api.Settings): a build of anyone else's has no relay, asks none
 // and shows none. SAY_RELAY points any build at one.
-const defaultPort = 7700
+//
+// The relay's port is every Say node's (sayproto's docs/protocol.md, «The
+// port»).
+const defaultPort = 7777
 
 var (
 	addressMu sync.Mutex
